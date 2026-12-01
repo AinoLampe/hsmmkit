@@ -257,7 +257,7 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
             names = [f"c{i}" for i in range(n_cov)]
             raw["data"]["source"]["covariate_columns"] = names
             raw["data"]["covariates"] = [
-                {"name": c, "lag": 0, "use_in": list(self.covariate_use)} for c in names
+                {"name": c, "lag": 1, "use_in": list(self.covariate_use)} for c in names
             ]
             for entry in self.covariate_use:
                 raw["model"][
@@ -273,8 +273,6 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
         self, x: Any, *, reset: bool, lengths: Sequence[int] | None
     ) -> tuple[np.ndarray, np.ndarray | None, list[int]]:
         """`(observations, covariates, lengths)` from `X (sum T_b, M [+ K])`."""
-        if hasattr(x, "tocsr") or (hasattr(x, "toarray") and not hasattr(x, "__array__")):
-            raise TypeError("Sparse input is not supported by HSMM: pass a dense array (X.toarray())")
         arr = _sk_validation.validate_data(
             self,
             x,
@@ -376,6 +374,8 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
         params = self.result_.params
         if "emission.mean" in params:
             self.means_ = np.asarray(params["emission.mean"]).reshape(self.n_states, -1)
+        elif "emission.eta" in params and self.emission == "poisson":
+            self.means_ = np.exp(np.asarray(params["emission.eta"])).reshape(self.n_states, -1)
         if "transition.pi_rows" in params:
             self.transmat_ = self._jump_matrix(np.asarray(params["transition.pi_rows"]))
         return self
