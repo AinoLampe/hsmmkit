@@ -33,6 +33,7 @@ from hsmmkit.engine.expanded_hmm import (
 )
 from hsmmkit.online.alerts import AlertEvent, AlertRule, evaluate, rules_from_config
 from hsmmkit.online.buffer import RingBuffer, buffer_from_prefix, empty_buffer, push, smooth_window
+from hsmmkit.online.em import EMState, OnlineEM
 from hsmmkit.online.state import OnlineState, spec_hash
 from hsmmkit.statespace.builders import build_expanded, initial_log_rho
 from hsmmkit.utils.clock import get_clock, parse_clock_options
@@ -108,16 +109,24 @@ def _step_fn(
     z_d: Array,
     z_e: Array,
     buffer: RingBuffer | None,
+    em: EMState | None = None,
     *,
     spec: ModelSpec,
     lag: int,
     with_remaining: bool = False,
-) -> tuple[Array, Array, Array, Array, RingBuffer | None, Array | None, Array | None]:
-    """`(log_alpha', log_norm', t', filtered, buffer', smoothed, remaining)`.
+    online_em: OnlineEM | None = None,
+) -> tuple[Array, Array, Array, Array, RingBuffer | None, Array | None, Array | None, EMState | None]:
+    """`(log_alpha', log_norm', t', filtered, buffer', smoothed, remaining, em')`.
+
+    With online EM (`em` not `None`) the parameters are `em.theta` (the `theta` argument is ignored) and `em'`
+    carries the updated statistics and parameters.
 
     The first observation (`t == 0`) starts from `log_rho`; `buffer`/`smoothed` are `None` without a lag and
     `remaining` (`(N,)` expected remaining steps of the current segment, E15-T03) without duration alerts.
     """
+    log_alpha_prev = log_alpha
+    if em is not None:
+        theta = em.theta
     mask = ~jnp.isnan(y)
     ell = expanded_log_emis(theta, spec, space, y[None, :], mask[None, :], dt[None], z_e[None, :])[0]
     # `log_alpha` holds `log_rho` before the first observation (`start`), so the same
@@ -132,10 +141,14 @@ def _step_fn(
     remaining = None
     if with_remaining:
         remaining = _remaining_steps(theta, spec, space, new, dt, z_d)
+    em_new = None
+    if em is not None:
+        assert online_em is not None
+        em_new = online_em.update(em, theta, log_alpha_prev, new, t, y, dt, z_pi, z_d, z_e)
     if buffer is None:
-        return new, log_norm, t + 1, filtered, None, None, remaining
+        return new, log_norm, t + 1, filtered, None, None, remaining, em_new
     buffer = push(buffer, ell, z_pi, z_d, dt, new)
-    return new, log_norm, t + 1, filtered, buffer, smooth_window(theta, space, buffer, lag), remaining
+    return new, log_norm, t + 1, filtered, buffer, smooth_window(theta, space, buffer, lag), remaining, em_new
 
 
 def _steps_fn(
@@ -149,15 +162,17 @@ def _steps_fn(
     z_ds: Array,
     z_es: Array,
     buffer: RingBuffer | None,
+    em: EMState | None = None,
     *,
     spec: ModelSpec,
     lag: int,
     with_remaining: bool = False,
-) -> tuple[Array, Array, Array, Array, RingBuffer | None, Array | None, Array | None]:
+    online_em: OnlineEM | None = None,
+) -> tuple[Array, Array, Array, Array, RingBuffer | None, Array | None, Array | None, EMState | None]:
     def body(carry: tuple[Any, ...], xs: tuple[Array, ...]) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
-        alpha, tt, buf = carry
+        alpha, tt, buf, em_c = carry
         y, dt, z_pi, z_d, z_e = xs
-        alpha, _, tt, filtered, buf, smoothed, remaining = _step_fn(
+        alpha, _, tt, filtered, buf, smoothed, remaining, em_c = _step_fn(
             theta,
             space,
             alpha,
@@ -168,16 +183,18 @@ def _steps_fn(
             z_d,
             z_e,
             buf,
+            em_c,
             spec=spec,
             lag=lag,
             with_remaining=with_remaining,
+            online_em=online_em,
         )
-        return (alpha, tt, buf), (filtered, smoothed, remaining)
+        return (alpha, tt, buf, em_c), (filtered, smoothed, remaining)
 
-    (alpha, tt, buf), (filtered, smoothed, remaining) = jax.lax.scan(
-        body, (log_alpha, t, buffer), (ys, dts, z_pis, z_ds, z_es)
+    (alpha, tt, buf, em_out), (filtered, smoothed, remaining) = jax.lax.scan(
+        body, (log_alpha, t, buffer, em), (ys, dts, z_pis, z_ds, z_es)
     )
-    return alpha, _safe_logsumexp(alpha, axis=0), tt, filtered, buf, smoothed, remaining
+    return alpha, _safe_logsumexp(alpha, axis=0), tt, filtered, buf, smoothed, remaining, em_out
 
 
 class ExpandedOnlineFilter:
@@ -204,6 +221,7 @@ class ExpandedOnlineFilter:
         nominal_dt: float | None = None,
         lag: int | None = None,
         alerts: Sequence[Mapping[str, Any] | Any] | None = None,
+        em: Mapping[str, Any] | None = None,
     ) -> None:
         """Validate the model, build the state space and freeze the parameters used by every step."""
         spec = fit.spec
@@ -238,14 +256,62 @@ class ExpandedOnlineFilter:
             if rule.use == "smoothed" and lag == 0:
                 raise ConfigError("use: smoothed needs a lag > 0", path=f"online.alerts.{rule.name}.use")
         has_duration = any(r.kind == "duration" for r in self.rules)
-        self._step = jax.jit(partial(_step_fn, spec=spec, lag=lag, with_remaining=has_duration))
-        self._steps = jax.jit(partial(_steps_fn, spec=spec, lag=lag, with_remaining=has_duration))
+        self._em = self._build_em(fit, em)
+        self._step = jax.jit(
+            partial(_step_fn, spec=spec, lag=lag, with_remaining=has_duration, online_em=self._em)
+        )
+        self._steps = jax.jit(
+            partial(_steps_fn, spec=spec, lag=lag, with_remaining=has_duration, online_em=self._em)
+        )
         self._has_duration = has_duration
         self._smooth: dict[int, Any] = {}  # lag -> jitted smoother
         self._w_pi = self.theta["transition.b"].shape[-1] if "transition.b" in self.theta else 0
         self._w_d = self.theta["duration.c"].shape[-1] if "duration.c" in self.theta else 0
         self._clock = str(fit.config_resolved.get("data", {}).get("clock", "steps"))
         self._clock_options = fit.config_resolved.get("data", {}).get("clock_options", {})
+
+    def _build_em(self, fit: FitResult, em: Mapping[str, Any] | None) -> OnlineEM | None:
+        """The online-EM engine of `online.em` (argument `em`, else the fit's resolved config), or `None`."""
+        from hsmmkit.config.schema import OnlineEmCfg
+        from hsmmkit.model.params.manager import ParamManager
+
+        raw = em if em is not None else (fit.config_resolved.get("online") or {}).get("em")
+        if not raw:
+            return None
+        cfg = OnlineEmCfg.model_validate(dict(raw))
+        if not cfg.enabled:
+            return None
+        n_free = ParamManager(fit.spec.param_specs).n_free
+        burn_in = cfg.burn_in if cfg.burn_in is not None else max(500, 25 * n_free)
+        return OnlineEM(
+            fit.spec,
+            self.space,
+            kappa=cfg.kappa,
+            burn_in=burn_in,
+            update_every=cfg.update_every,
+            components=cfg.components,
+        )
+
+    def fit_of(self, state: OnlineState) -> FitResult:
+        """The fit with the parameters of `state` (the online-EM ones; `initial.logits` stays the fit's)."""
+        if state.em is None:
+            return self.fit
+        updated = {k: v for k, v in state.em.theta.items() if k != "initial.logits"}
+        return dataclasses.replace(self.fit, params={**self.fit.params, **updated})
+
+    def _theta_of(self, state: OnlineState) -> Params:
+        """The parameters of `state`: the online-EM ones when it carries them, else the fit's."""
+        return self.theta if state.em is None else state.em.theta
+
+    def _em_nominal_dt(self) -> float:
+        if self.nominal_dt is not None:
+            return float(self.nominal_dt)
+        if self._clock == "steps":
+            return 1.0
+        raise ConfigError(
+            "online EM needs nominal_dt (ExpandedOnlineFilter(..., nominal_dt=...)) or a warm start",
+            path="nominal_dt",
+        )
 
     @staticmethod
     def _group_row(fit: FitResult, group: str | None) -> Array:
@@ -294,10 +360,13 @@ class ExpandedOnlineFilter:
                 buffer=self._empty_buffer(),
                 spec_hash=self.hash,
                 alerts=self._empty_alerts(),
+                em=None if self._em is None else self._em.init_state(self.theta, self._em_nominal_dt()),
             )
         if initial.observations.shape[0] == 0:
             raise ConfigError("the warm-start dataset is empty", path="initial")
         self.nominal_dt = float(initial.nominal_dt)
+        if self._em is not None:  # the statistics must see the history: stream it through the recursion
+            return self._stream_initial(initial)
         log_alpha, loglik = ExpandedHMMEngine().forward(self.theta, self.spec, self.space, initial)
         times = np.asarray(initial.times)
         return OnlineState(
@@ -312,6 +381,18 @@ class ExpandedOnlineFilter:
             spec_hash=self.hash,
             alerts=self._empty_alerts(),
         )
+
+    def _stream_initial(self, initial: PreparedDataset) -> OnlineState:
+        """Warm start with online EM: the cold state, then every row of `initial` through `update_many`."""
+        state = self.start()
+        ys = np.where(np.asarray(initial.mask), np.asarray(initial.observations), np.nan)
+        zs = {
+            "transition": initial.cov_transition,
+            "duration": initial.cov_duration,
+            "emission": initial.cov_emission,
+        }
+        new_state: OnlineState = self.update_many(state, ys, np.asarray(initial.dt), zs)[0]
+        return dataclasses.replace(new_state, last_time=_normalize_time(np.asarray(initial.times)[-1]))
 
     def _empty_buffer(self) -> RingBuffer | None:
         if self.lag == 0:
@@ -332,6 +413,14 @@ class ExpandedOnlineFilter:
             raise ConfigError(
                 f"the state has {n_alerts} alert flags, the filter has {len(self.rules)} rules",
                 path="state.alerts",
+            )
+        if (state.em is None) != (self._em is None):
+            raise ConfigError(
+                "the state "
+                + ("carries" if state.em is not None else "has no")
+                + " online-EM statistics, the filter "
+                + ("has none" if self._em is None else "runs online EM"),
+                path="state.em",
             )
         if state.spec_hash != self.hash:
             raise ConfigError(
@@ -393,17 +482,20 @@ class ExpandedOnlineFilter:
         """
         self._check_state(state)
         ins = self._inputs(y, dt, z)
-        alpha, log_norm, t, filtered, buffer, smoothed, remaining = self._step(
+        alpha, log_norm, t, filtered, buffer, smoothed, remaining, em_new = self._step(
             self.theta,
             self.space,
             state.log_alpha,
             state.t,
             *ins,
             state.buffer,
+            state.em,
         )
         if not math.isfinite(float(log_norm)):
             raise NumericalError(f"non-finite running log-likelihood at step {int(t)}", path="state.log_norm")
-        new = dataclasses.replace(state, log_alpha=alpha, log_norm=log_norm, t=t, buffer=buffer, carry=None)
+        new = dataclasses.replace(
+            state, log_alpha=alpha, log_norm=log_norm, t=t, buffer=buffer, carry=None, em=em_new
+        )
         events: list[AlertEvent] = []
         if self.rules:
             rem = self._clock_remaining(None if remaining is None else np.asarray(remaining), float(ins[1]))
@@ -457,7 +549,7 @@ class ExpandedOnlineFilter:
 
         if times is not None and np.asarray(times).shape[0] != n:
             raise ConfigError("times must have T' entries", path="times")
-        alpha, log_norm, t, filtered, buffer, smoothed, remaining = self._steps(
+        alpha, log_norm, t, filtered, buffer, smoothed, remaining, em_new = self._steps(
             self.theta,
             self.space,
             state.log_alpha,
@@ -468,6 +560,7 @@ class ExpandedOnlineFilter:
             jnp.asarray(block("duration", self._w_d)),
             jnp.asarray(block("emission", None)),
             state.buffer,
+            state.em,
         )
         if n and not bool(jnp.isfinite(log_norm)):
             raise NumericalError("non-finite running log-likelihood", path="state.log_norm")
@@ -478,6 +571,7 @@ class ExpandedOnlineFilter:
             t=t,
             buffer=buffer,
             carry=None,
+            em=em_new,
         )
         events: list[AlertEvent] = []
         if self.rules:
@@ -514,7 +608,7 @@ class ExpandedOnlineFilter:
             raise ConfigError(f"fixed-lag smoothing needs 0 < lag <= {self.lag} (filter lag)", path="lag")
         if use not in self._smooth:
             self._smooth[use] = jax.jit(partial(smooth_window, lag=use))
-        out: Array = self._smooth[use](self.theta, self.space, state.buffer)
+        out: Array = self._smooth[use](self._theta_of(state), self.space, state.buffer)
         return out
 
     def forecast(
@@ -555,7 +649,7 @@ class ExpandedOnlineFilter:
         )
         zeros = jnp.zeros((1, self.space.n_expanded))
         origin = Posterior(state.log_alpha[None, :], zeros, zeros, state.log_norm, self.space.index)
-        return mc.forecast(self.fit, data, horizon, n_sim, seed, posterior=origin)
+        return mc.forecast(self.fit_of(state), data, horizon, n_sim, seed, posterior=origin)
 
     def update_from_time(
         self,

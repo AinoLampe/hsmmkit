@@ -135,6 +135,7 @@ The whole resolved configuration of the domain-neutral core.
 | Field | Type | Default |
 |---|---|---|
 | `lag` | `int` | `0` |
+| `em` | `OnlineEmCfg \| None` | `None` |
 | `alerts` | `list[AlertCfg]` | `[]` |
 | `checkpoint_every` | `int` | `1000` |
 
@@ -357,6 +358,18 @@ The whole resolved configuration of the domain-neutral core.
 | `duration` | `list[str]` | `[]` |
 | `estimator` | `list[str]` | `[]` |
 | `parallel` | `ParallelCfg \| None` | `None` |
+
+## `online.em`
+
+`online.em:` — online parameter updates by the Cappe-Moulines recursion (E15-T05, ADR-0026).
+
+| Field | Type | Default |
+|---|---|---|
+| `enabled` | `bool` | `False` |
+| `kappa` | `float` | `0.6` |
+| `burn_in` | `int \| None` | `None` |
+| `update_every` | `int` | `1` |
+| `components` | `list['emission' \| 'duration' \| 'transition']` | `['emission', 'duration', 'transition']` |
 
 ## `online.alerts`
 

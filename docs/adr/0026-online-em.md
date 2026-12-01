@@ -1,7 +1,7 @@
 # ADR-0026: Online parameter updates — recursive EM (Cappé & Moulines) on the expanded engine
 
 Status: accepted (E13-T08). Decision: **go** for E15-T05 with the Cappé–Moulines online EM on the
-**expanded engine**, closed-form components only, `kappa = 0.7`.
+**expanded engine**, closed-form components only, `kappa = 0.6` (amended in E15-T05; the spike's best value was 0.7).
 
 ## Context
 
@@ -40,7 +40,7 @@ S_t      = sum_j alpha_t(j) rho_t(j)        theta_t = m_step(S_t)  for t >= t_mi
    kept as a possible follow-up for non-closed-form components; SGD is not planned.
 2. **Supported components (E15-T05).** Expanded engine only. Updated online: every component the batch EM updates in
    closed form (the same capability discovery as `EMEstimator`): emission families with `sufficient_stats` /
-   `m_step` (Gaussian diagonal and full, Poisson, Bernoulli, categorical, MS-AR, mixtures and products of them;
+   `m_step` (Gaussian diagonal and full, Poisson, Bernoulli, categorical, MS-AR and products of them; finite mixtures with several components return no statistics without the parameters and stay frozen;
    Student-t returns `None` and stays frozen), geometric and fixed-`r` negative-binomial durations (stay / advance
    counts per rate row through `estimation.mstep.phase_mstep`, not through a duration `m_step`), jump matrices and
    the initial distribution (frozen after the
@@ -50,11 +50,13 @@ S_t      = sum_j alpha_t(j) rho_t(j)        theta_t = m_step(S_t)  for t >= t_mi
    **explicit engine** — its `(regime, elapsed)` state would make `rho` `(N D_max, K)` and the update
    `O((N D_max)^2 K)` per step, and nonparametric duration pmfs have no per-step form. `duration_conditioning` other than `current` is out
    of scope too (batch EM refuses it as well). An unsupported model raises a `ConfigError` naming the component.
-3. **Defaults.** `kappa = 0.7` (inside `(0.5, 1]`, best of the measured values; `kappa = 1` is allowed and means
-   "stationary data"), burn-in `t_min = max(500, 25 * n_free)` observations with the parameters held fixed while
+3. **Defaults.** `kappa = 0.7` for the lowest drift-tracking error, **amended in E15-T05 to `0.6`**: the
+   implementation measured the response to a step change of a scale (`1.2 -> 1.8`, step at `t = 2000` / `3000`, three
+   seeds): `kappa = 0.6` reaches 90 % of the step within 25-225 steps, `kappa = 0.7` needs 150-850, above the
+   500-step bound of E15-T05's AC1, while the linear-drift error is 3.5 % (0.6) vs 2.1 % (0.7), both far below 10 %
+   (`kappa = 1` is allowed and means "stationary data"), burn-in `t_min = max(500, 25 * n_free)` observations with the parameters held fixed while
    the statistics accumulate, `update_every = 1` (an integer `> 1` runs the M-step every `k` observations and counts
-   observations, never calls), floors `sigma >= 1e-3` of the data scale, occupancy floor `1e-8` per state (a regime
-   that is never visited keeps its previous parameters). Configuration under `online.em: {kappa, burn_in,
+   observations, never calls), an M-step entry that is not finite (a regime whose weight underflowed gives 0/0) keeps its previous value. Configuration under `online.em: {kappa, burn_in,
    update_every}`; absent = no online updates (the current behaviour).
 4. **`OnlineState` layout (state version 2).** Added to the arrays of `state.safetensors`: `rho (S, K)` float64
    (`K` = size of the statistics vector: the rate-row stay / advance counts and the jump counts of the state
