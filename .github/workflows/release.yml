@@ -1,7 +1,12 @@
 name: Release
 
-# A pushed tag `v*` builds the sdist and wheel and attaches them to a GitHub Release.
-# Publishing to PyPI is manual and opt-in (workflow_dispatch input `publish_pypi`).
+# A pushed tag `v*` builds the sdist and wheel, checks the metadata and attaches them to a GitHub Release.
+#   * release-candidate tags (`v*rc*`) are published to TestPyPI and verified by installing from it;
+#   * final tags (`v*` without `rc`) are published to PyPI after the reviewers of the `pypi` environment approve.
+# Publishing uses PyPI trusted publishing (OIDC, no stored token): the projects `hsmmkit` on PyPI and TestPyPI
+# need a trusted publisher for this repository and workflow (environment `pypi` / `testpypi`), and the `pypi`
+# environment needs required reviewers (docs/guide/extending/stability.md, recipe/README.md).
+# `workflow_dispatch` with `publish_pypi` stays available for a manual re-run of the PyPI job.
 on:
   push:
     tags:
@@ -16,6 +21,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -23,10 +30,14 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
+      - id: version
+        run: echo "version=$(uv run python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')" >> "$GITHUB_OUTPUT"
       - name: The tag must match the package version
         if: startsWith(github.ref, 'refs/tags/v')
-        run: test "v$(uv run python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')" = "${{ github.ref_name }}"
+        run: test "v${{ steps.version.outputs.version }}" = "${{ github.ref_name }}"
       - run: uv build
+      - name: Check the distribution metadata (long description, classifiers)
+        run: uvx twine check --strict dist/*
       - uses: actions/upload-artifact@v4
         with:
           name: dist
@@ -46,11 +57,50 @@ jobs:
       - name: Create the GitHub Release with the build artifacts
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" dist/* --repo "${{ github.repository }}" --title "${{ github.ref_name }}" --generate-notes
+        run: |
+          flag=""
+          if [[ "${{ github.ref_name }}" == *rc* ]]; then flag="--prerelease"; fi
+          gh release create "${{ github.ref_name }}" dist/* --repo "${{ github.repository }}" --title "${{ github.ref_name }}" --generate-notes $flag
+
+  testpypi:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, 'rc')
+    runs-on: ubuntu-latest
+    environment: testpypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  verify-testpypi:
+    needs: [build, testpypi]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - name: Install the release candidate from TestPyPI into a fresh environment
+        run: |
+          uv venv --python 3.13 /tmp/rc-venv
+          for attempt in 1 2 3 4 5 6; do
+            if uv pip install --python /tmp/rc-venv/bin/python --index-url https://test.pypi.org/simple/ \
+                 --extra-index-url https://pypi.org/simple/ --index-strategy unsafe-best-match \
+                 "hsmmkit==${{ needs.build.outputs.version }}"; then break; fi
+            sleep 20  # the index needs a moment to list a new upload
+          done
+      - name: Smoke check
+        run: /tmp/rc-venv/bin/python tools/smoke_install.py
 
   pypi:
     needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_pypi
+    if: >-
+      (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, 'rc'))
+      || (github.event_name == 'workflow_dispatch' && inputs.publish_pypi)
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
