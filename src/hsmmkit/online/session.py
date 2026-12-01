@@ -281,9 +281,9 @@ class OnlineSession:
 
         if self.state.em is None:
             raise ConfigError("the session does not run online EM (online.em.enabled)", path="online.em")
-        theta = dict(self.state.em.theta)
+        snap = self.filter.fit_of(self.state)
         manager = ParamManager(self.fit.spec.param_specs)
-        return dataclasses.replace(self.fit, params=theta, uparams=manager.flatten(theta))
+        return dataclasses.replace(snap, uparams=manager.flatten(snap.params))
 
     def save(self, path: Path | str) -> Path:
         """Write the filter state, the alert flags and the covariate history into the directory `path`."""

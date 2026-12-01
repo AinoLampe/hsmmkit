@@ -299,4 +299,6 @@ class OnlineEM:
                 new = transition_mstep(spec, self.space, new, stats, False)
         except NoClosedFormError:  # probed away at construction; kept for safety
             return dict(theta)
-        return dict(apply_modes(new, theta, spec.param_specs))
+        moved = apply_modes(new, theta, spec.param_specs)
+        # a regime whose weight underflowed gives 0/0: such entries keep their previous value
+        return {k: jnp.where(jnp.isfinite(v), v, theta[k]) if k in theta else v for k, v in moved.items()}

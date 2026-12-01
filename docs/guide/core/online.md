@@ -94,7 +94,7 @@ step; `OnlineSession.snapshot_fit()` returns them as a `FitResult` (for `ModelSt
 `hsmmkit stream --emit filtered,params` writes them with the output lines (every `--every` rows).
 
 * **What is updated.** Emission families with `sufficient_stats` / `m_step` (Gaussian, Poisson, Bernoulli,
-  categorical, MS-AR, mixtures, products), geometric and fixed-`r` negative-binomial durations and the jump
+  categorical, MS-AR and products of them; finite mixtures with several components keep their fitted values), geometric and fixed-`r` negative-binomial durations and the jump
   probabilities. Everything else (covariate links, Student-t, an explicit engine, priors) keeps the fitted values;
   a component without a closed-form M-step is named in a `UserWarning` and dropped. The explicit engine is not
   supported online (ADR-0026).

@@ -320,3 +320,59 @@ def test_e15_t05_stream_cli_emits_the_parameters(tmp_path: Path) -> None:
     assert first != last  # the parameters moved
     meta = json.loads((tmp_path / "state" / "state.json").read_text(encoding="utf-8"))
     assert meta["online_em"] is True
+
+
+def test_e15_t05_totals_match_the_offline_estep_for_negative_binomial_durations_and_masked_steps(
+    tmp_path: Path,
+) -> None:
+    """Multi-phase (NB `r = 2, 3`) durations and unobserved steps: totals still equal the offline counts."""
+    nb_spec, _ = em_models.build(tmp_path, "gaussian", "negbin")
+    data = em_models.dataset("gaussian", 300, 5)
+    mask = np.ones((300, 1), dtype=bool)
+    mask[40:47] = False
+    mask[200] = False
+    masked = dataclasses.replace(data, mask=mask)
+    fit = run_fit(nb_spec, masked, _EST, 0)
+    f = ExpandedOnlineFilter(fit, nominal_dt=1.0, em={"enabled": True, "kappa": 1.0, "burn_in": 10**9})
+    ys = np.where(mask, np.asarray(masked.observations), np.nan)
+    state = f.update_many(f.start(), ys, np.asarray(masked.dt), None)[0]
+    assert f._em is not None
+    parts = f._em.split(f._em.totals(state.em.rho, state.log_alpha, state.t))
+    stats = expanded_estep(
+        ExpandedHMMEngine(), fit.params, nb_spec, build_expanded(nb_spec), SequenceBatch.of(masked).padded()
+    )
+    for name in ("stay", "advance", "occupancy", "jump"):
+        want = np.asarray(getattr(stats, name))
+        np.testing.assert_allclose(np.asarray(parts[name]), want, rtol=1e-8, atol=1e-8 * max(want.max(), 1.0))
+    fam = f._em._unravel(parts["family"])
+    gamma = np.asarray(stats.gamma_regime)[0, :300]
+    np.testing.assert_allclose(np.asarray(fam["w"]), (gamma * mask).sum(axis=0), rtol=1e-8)
+
+
+def test_e15_t05_a_warm_start_streams_the_history_through_the_recursion(spec: Any) -> None:  # noqa: ANN401
+    """`start(initial)` with online EM: `t` and the statistics cover the history; filtering continues."""
+    y, _, _ = drift.simulate_drift(700, seed=7)
+    initial = make_dataset(y[:400, None], np.ones(400))
+    fit = run_fit(spec, initial, _EST, 0)
+    f = ExpandedOnlineFilter(fit, em={"enabled": True, "burn_in": 50})
+    state = f.start(initial)
+    assert int(state.t) == 400
+    assert state.em is not None
+    assert int(state.em.n_updates) > 300
+    assert float(np.abs(np.asarray(state.em.rho)).sum()) > 0
+    after = f.update_many(state, y[400:, None], np.ones(300), None)[0]
+    assert int(after.t) == 700
+
+
+def test_e15_t05_a_non_finite_m_step_entry_keeps_its_previous_value(spec: Any) -> None:  # noqa: ANN401
+    """A regime whose statistics vanish (0/0) must not turn a parameter into NaN."""
+    import jax.numpy as jnp
+
+    y, _, _ = drift.simulate_drift(400, seed=8)
+    fit = _fit_on(spec, y[:300])
+    f = ExpandedOnlineFilter(fit, nominal_dt=1.0, em={"enabled": True, "burn_in": 10})
+    assert f._em is not None
+    totals = jnp.zeros(f._em.k_total)  # no mass anywhere
+    out = f._em._mstep(dict(fit.params), totals, jnp.asarray(1.0))
+    for k, v in out.items():
+        assert np.all(np.isfinite(np.asarray(v))), k

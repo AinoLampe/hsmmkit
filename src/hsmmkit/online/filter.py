@@ -292,6 +292,13 @@ class ExpandedOnlineFilter:
             components=cfg.components,
         )
 
+    def fit_of(self, state: OnlineState) -> FitResult:
+        """The fit with the parameters of `state` (the online-EM ones; `initial.logits` stays the fit's)."""
+        if state.em is None:
+            return self.fit
+        updated = {k: v for k, v in state.em.theta.items() if k != "initial.logits"}
+        return dataclasses.replace(self.fit, params={**self.fit.params, **updated})
+
     def _theta_of(self, state: OnlineState) -> Params:
         """The parameters of `state`: the online-EM ones when it carries them, else the fit's."""
         return self.theta if state.em is None else state.em.theta
@@ -642,8 +649,7 @@ class ExpandedOnlineFilter:
         )
         zeros = jnp.zeros((1, self.space.n_expanded))
         origin = Posterior(state.log_alpha[None, :], zeros, zeros, state.log_norm, self.space.index)
-        fit = self.fit if state.em is None else dataclasses.replace(self.fit, params=dict(state.em.theta))
-        return mc.forecast(fit, data, horizon, n_sim, seed, posterior=origin)
+        return mc.forecast(self.fit_of(state), data, horizon, n_sim, seed, posterior=origin)
 
     def update_from_time(
         self,
