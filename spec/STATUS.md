@@ -139,5 +139,6 @@ Release 0.1.0 is prepared (tag `v0.1.0` is an owner action, see "Blocked / needs
 - The `downstream` job is expected red until E10-T09 has merged in `RegimeDetectionAndForecast`.
 
 ## Measurements
+- E16-T05 tutorials (`nox -s tutorials`, CPU container, 2 cores, not the 8-core reference): segmentation 254 s, counts 218 s, 8 min in total; asserted numbers: boundary F1 / covering / ARI of 4 held-out sessions 1.0 / 1.0 / 1.0 (>= 0.8 at tau = 5), counts rates 1.02 / 3.99 / 12.08 per day (truth 1 / 4 / 12).
 - E12-T01b batched forward-backward (`B=64, T=1000, N=4, r=3`, S=12, order 1): median ~200 ms on a 4-core cloud VM (NFR-12 budget 300 ms on the 8-core reference machine).
 - E15-T01 online `update` (`S=12`, N=3, r=4, 2+2 covariates, jitted, CPU): median 0.139 ms, mean 0.158 ms on a 4-core cloud VM (AC4 budget 0.2 ms); baseline entry in `benchmarks/baseline.json`. Replay of 5000 steps equals the offline forward bitwise (`test_e15_t01_*`).
