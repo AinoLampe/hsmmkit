@@ -1,0 +1,122 @@
+name: Smoke install
+
+# Fresh environments on several platforms x install variants, each running `tools/smoke_install.py`
+# (lazy extras, console script, `hsmmkit selftest --quick`). Nightly, on release tags and on demand.
+# The wheel is built from the checkout; macOS is best effort and does not block (documented in recipe/README.md).
+on:
+  schedule:
+    - cron: "30 4 * * *"
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch: {}
+
+jobs:
+  wheel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - run: uv build --wheel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel
+          path: dist/*.whl
+
+  linux:
+    needs: wheel
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant:
+          - {name: core, extras: ""}
+          - {name: integrations, extras: "plot,sklearn,xarray"}
+          - {name: bayes, extras: "bayes"}
+    env:
+      JAX_PLATFORMS: cpu
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheel
+          path: dist/
+      - name: Fresh environment and install
+        run: |
+          uv venv --python 3.13 /tmp/smoke
+          wheel="$(ls dist/*.whl)"
+          wheel="$(realpath "$wheel")"
+          if [ -n "${{ matrix.variant.extras }}" ]; then target="hsmmkit[${{ matrix.variant.extras }}] @ file://${wheel}"; else target="${wheel}"; fi
+          uv pip install --python /tmp/smoke/bin/python "$target"
+      - name: Smoke check
+        run: |
+          export PATH=/tmp/smoke/bin:$PATH
+          python tools/smoke_install.py --extras "${{ matrix.variant.extras }}"
+
+  ubuntu-container:
+    # the WSL2-equivalent: a plain Ubuntu userland with no preinstalled toolchains
+    needs: wheel
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        variant:
+          - {name: core, extras: ""}
+          - {name: integrations, extras: "plot,sklearn,xarray"}
+          - {name: bayes, extras: "bayes"}
+    env:
+      JAX_PLATFORMS: cpu
+    steps:
+      - name: Tools
+        run: apt-get update && apt-get install -y --no-install-recommends curl ca-certificates git unzip
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheel
+          path: dist/
+      - name: Fresh environment and install
+        run: |
+          uv venv --python 3.13 /tmp/smoke
+          wheel="$(ls dist/*.whl)"
+          wheel="$(realpath "$wheel")"
+          if [ -n "${{ matrix.variant.extras }}" ]; then target="hsmmkit[${{ matrix.variant.extras }}] @ file://${wheel}"; else target="${wheel}"; fi
+          uv pip install --python /tmp/smoke/bin/python "$target"
+      - name: Smoke check
+        run: |
+          export PATH=/tmp/smoke/bin:$PATH
+          python tools/smoke_install.py --extras "${{ matrix.variant.extras }}"
+
+  macos:
+    needs: wheel
+    runs-on: macos-latest
+    continue-on-error: true   # best effort: failures are reported, not blocking
+    strategy:
+      fail-fast: false
+      matrix:
+        variant:
+          - {name: core, extras: ""}
+          - {name: integrations, extras: "plot,sklearn,xarray"}
+          - {name: bayes, extras: "bayes"}
+    env:
+      JAX_PLATFORMS: cpu
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheel
+          path: dist/
+      - name: Fresh environment and install
+        run: |
+          uv venv --python 3.13 /tmp/smoke
+          wheel="$(ls dist/*.whl)"
+          wheel="$(realpath "$wheel")"
+          if [ -n "${{ matrix.variant.extras }}" ]; then target="hsmmkit[${{ matrix.variant.extras }}] @ file://${wheel}"; else target="${wheel}"; fi
+          uv pip install --python /tmp/smoke/bin/python "$target"
+      - name: Smoke check
+        run: |
+          export PATH=/tmp/smoke/bin:$PATH
+          python tools/smoke_install.py --extras "${{ matrix.variant.extras }}"

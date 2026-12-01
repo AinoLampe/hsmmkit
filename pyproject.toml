@@ -10,6 +10,19 @@ readme = "README.md"
 requires-python = ">=3.13"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+authors = [{ name = "hsmmkit contributors" }]
+keywords = ["hidden semi-Markov model", "HSMM", "regime detection", "segmentation", "JAX", "time series"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Science/Research",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Scientific/Engineering",
+  "Topic :: Scientific/Engineering :: Information Analysis",
+  "Typing :: Typed",
+]
 dependencies = [
   "jax>=0.11",
   "equinox>=0.13",
@@ -60,6 +73,12 @@ dev = [
   "statsmodels>=0.15.0",
   "hmmlearn>=0.3.3",
 ]
+
+[project.urls]
+Documentation = "https://github.com/AinoLampe/hsmmkit/tree/main/docs"
+Source = "https://github.com/AinoLampe/hsmmkit"
+Changelog = "https://github.com/AinoLampe/hsmmkit/blob/main/CHANGELOG.md"
+Issues = "https://github.com/AinoLampe/hsmmkit/issues"
 
 [project.scripts]
 hsmmkit = "hsmmkit.cli.app:main"
