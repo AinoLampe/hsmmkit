@@ -61,6 +61,7 @@ nav:
       - Uncertainty (bootstrap): guide/core/uncertainty.md
       - Model adequacy (residuals, PPC): guide/core/adequacy.md
       - Recovery scenarios and selftest: guide/core/validation.md
+      - scikit-learn interface: guide/core/sklearn.md
       - Validation: guide/validation.md
       - Python API and CLI: guide/project.md
       - Command line: guide/cli.md

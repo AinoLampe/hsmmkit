@@ -273,11 +273,16 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
         self, x: Any, *, reset: bool, lengths: Sequence[int] | None
     ) -> tuple[np.ndarray, np.ndarray | None, list[int]]:
         """`(observations, covariates, lengths)` from `X (sum T_b, M [+ K])`."""
-        arr = _sk_validation.check_array(x, dtype=np.float64, ensure_2d=True, ensure_min_samples=2)
-        if reset:
-            self.n_features_in_ = arr.shape[1]
-        elif arr.shape[1] != self.n_features_in_:
-            raise ValueError(f"X has {arr.shape[1]} features, but HSMM was fitted with {self.n_features_in_}")
+        if hasattr(x, "tocsr") or (hasattr(x, "toarray") and not hasattr(x, "__array__")):
+            raise TypeError("Sparse input is not supported by HSMM: pass a dense array (X.toarray())")
+        arr = _sk_validation.validate_data(
+            self,
+            x,
+            reset=reset,
+            dtype=np.float64,
+            ensure_2d=True,
+            ensure_min_samples=2 if reset else 1,
+        )
         cols = list(self.covariate_columns or [])
         keep = [i for i in range(arr.shape[1]) if i not in cols]
         if not keep:
