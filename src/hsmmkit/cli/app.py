@@ -138,10 +138,11 @@ def _selftest_lines(result: SelftestResult) -> list[str]:
         f"selftest: seed {result.seed}, T={result.t_len}, restarts={result.restarts}",
     ]
     for run in result.runs:
-        report = run.report
-        lines.append(f"scenario {report.scenario}  (statistical rows are informational at this size)")
+        lines.append(
+            f"scenario {run.scenario} seed {run.seed}  (statistical rows are informational at this size)"
+        )
         lines.append(f"  {'parameter':<28}{'truth':>10}{'estimate':>12}  {'tolerance':<30}within")
-        for c in report.checks:
+        for c in run.rows:
             within = "yes" if c.passed else ("no" if c.evaluated else "n/a")
             lines.append(f"  {c.name:<28}{c.truth:>10.4g}{c.estimate:>12.4g}  {c.rule:<30}{within}")
         lines.append(f"  all fitted values finite: {'yes' if run.finite else 'NO'}")
@@ -396,24 +397,30 @@ def build_app(
     @app.command("selftest")
     def selftest_cmd(
         full: bool = typer.Option(
-            False, "--full/--quick", help="--quick (default): one scenario; --full: all six scenarios."
+            False,
+            "--full/--quick",
+            help="--quick (default): R1 and R7; --full: R1-R11, all at the quick size.",
         ),
+        scenario: list[str] = typer.Option(
+            [], "--scenario", help="R1 ... R11 (repeatable); overrides --quick."
+        ),
+        seeds: int = typer.Option(1, "--seeds", min=1, help="Consecutive seeds per scenario."),
     ) -> None:
         """Fit simulated data twice on this backend; exit 4 unless the fits are finite and reproducible."""
         with exit_on_error():
             configure_logging(ctx.options.log_level or "INFO")
             result: SelftestResult = project_cls.selftest(
                 seed=ctx.options.seed if ctx.options.seed is not None else 0,
+                seeds=seeds,
+                scenarios=scenario or None,
                 full=full,
                 device=ctx.options.device or "cpu",
             )
             for line in _selftest_lines(result):
                 typer.echo(line)
             if not result.passed:
-                failing = [
-                    f"{r.report.scenario}: {c.line()}" for r in result.runs for c in r.non_finite_rows()
-                ]
-                bad = [r.report.scenario for r in result.runs if not r.passed]
+                failing = [f"{r.scenario}: {c.line()}" for r in result.runs for c in r.non_finite_rows()]
+                bad = [f"{r.scenario} (seed {r.seed})" for r in result.runs if not r.passed]
                 detail = "; ".join(failing) if failing else "non-reproducible fit"
                 raise NumericalError(f"selftest failed for {', '.join(bad)} ({detail})")
 
