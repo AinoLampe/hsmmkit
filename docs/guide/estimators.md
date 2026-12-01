@@ -1,5 +1,7 @@
 # Choosing an estimator
 
+<!-- Implements: FR-ES06, NFR-13, NFR-17 -->
+
 `estimation.method` selects one of five estimators. They share the model, the data contract and the `FitResult`
 (`params` on the constrained scale, `uparams = ParamManager.flatten(params)`, `loglik`, `restarts`, `diagnostics`), so a
 model fitted by any of them can be decoded, forecast, backtested and saved in a bundle. How they agree is shown in the

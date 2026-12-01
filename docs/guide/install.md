@@ -1,5 +1,7 @@
 # Install
 
+<!-- Implements: NFR-11 -->
+
 hsmmkit needs Python 3.13 or newer and is installed with [uv](https://docs.astral.sh/uv/) (pip is not
 supported for development). JAX runs on the CPU by default.
 

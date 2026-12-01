@@ -51,6 +51,8 @@ jobs:
           enable-cache: true
       - run: uv sync --all-groups
       - run: uv run nox -s docs
+      - name: Generated pages are committed
+        run: git diff --exit-code -- docs/
 
   extras:
     runs-on: ubuntu-latest

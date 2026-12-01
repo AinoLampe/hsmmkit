@@ -1,5 +1,7 @@
 # Emissions
 
+<!-- Implements: FR-EM01, FR-EM02, FR-EM03, FR-EM04, FR-EM05 -->
+
 Each `EmissionFamily` gives the per-step, per-regime log-density of the observation `y_t` given the active
 regime `i`, in continuous-time parameters converted to the step's `\Delta_t` (ADR-0001):
 
@@ -67,8 +69,8 @@ for `M = 1`). `model.emission.per_series: true` (default) gives every series its
 (`emission.mu`/`emission.sigma` of shape `(N, M)`); `false` shares one `\mu_i, \sigma_i` per regime across the
 series (shape `(N,)`, which also allows `constraint: increasing`). `model/build.py` wraps the family in a
 `ProductEmission` only when `M > 1`; single-series models keep the bare family and their results are unchanged.
-The master grid is the first (primary) series' timestamps: a missing primary price drops the row, a missing
-price of another series masks the returns that need it. Correlated emissions are out of scope.
+The master grid is the first (primary) series' timestamps: a missing primary value drops the row, a missing
+value of another series masks the observations that need it. Correlated emissions are out of scope.
 
 ## Later families
 

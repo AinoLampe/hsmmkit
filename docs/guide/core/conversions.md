@@ -1,5 +1,7 @@
 # pandas / xarray conversions and the `hmmlearn` import
 
+<!-- Implements: FR-IO02, FR-IO03, FR-IO04 -->
+
 ## Result objects as tables and datasets
 
 Every result object has `to_pandas()` (no extra) and `to_xarray()` (extra `xarray`); the modules

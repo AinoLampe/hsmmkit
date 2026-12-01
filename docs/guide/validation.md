@@ -1,5 +1,7 @@
 # Validation: the parameter-recovery suite
 
+<!-- Implements: NFR-12 -->
+
 `hsmmkit.estimation.recovery` proves end-to-end estimation correctness: simulate `T` observations
 from a known truth `theta*`, MAP-fit the simulated data, and check that the fit recovers `theta*`
 within the tolerances of the concept's Appendix D. The full suite is the weekly CI job (`-m slow`); a

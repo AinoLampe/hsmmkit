@@ -50,7 +50,7 @@ its length. The explicit-duration engine cannot be simulated (it has no `A_t`).
 
 Written by `hsmmkit backtest CONFIG` into the output directory (the data come through the cache, so
 `--offline` replays a run). `horizon == 0` marks metrics that are not forecast metrics: the in-sample
-criteria and regime shares of each fold's fit, and the strategy metrics of each fold's slice.
+criteria and regime shares of each fold's fit, and the metrics that origin hooks contribute for each fold's slice.
 
 | File | Content |
 |---|---|

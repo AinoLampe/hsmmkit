@@ -1,7 +1,7 @@
 # Time conventions
 
-Observation times are `\tau_0 < \tau_1 < \dots < \tau_T`; the observation `y_t` (`t = 1..T`) is the log-return
-over `(\tau_{t-1}, \tau_t]`. Code index `t` (0-based) is math step `t+1`: row `t` of a `PreparedDataset`
+Observation times are `\tau_0 < \tau_1 < \dots < \tau_T`; the observation `y_t` (`t = 1..T`) is the value
+recorded for `(\tau_{t-1}, \tau_t]`. Code index `t` (0-based) is math step `t+1`: row `t` of a `PreparedDataset`
 holds `y_{t+1}` together with the covariates that were known at the end of the previous step.
 
 ## Clocks and the step size
@@ -11,12 +11,12 @@ Every emission and duration component receives the step size `\Delta_t` explicit
 
 | Clock | `\Delta_t` | Parameters are |
 |---|---|---|
-| `trading` | `1 / (252 H)` years, `H` = `data.clock_options.bars_per_day` | annualized |
-| `calendar` | `(\tau_t - \tau_{t-1}) / 365.25` years | annualized |
-| `steps` | `1` | per step, never annualized |
+| `calendar` | `(\tau_t - \tau_{t-1}) / 365.25` years | per year |
+| `steps` | `1` | per step |
+| an application's clock | registered under its own name (kind `clock`) | per its own unit |
 
-Parameters are annualized or per step, never both: under `steps` a "year" is one row, and rates such as
-`\lambda` are exit rates per step. Branching on the clock name happens only in `hsmmkit.utils.clock` and
+Parameters are per clock unit, never per clock unit in one place and per step in another: under `steps` the
+unit is one row, and rates such as `\lambda` are exit rates per step. Branching on the clock name happens only in `hsmmkit.utils.clock` and
 `hsmmkit.data.calendar`; all other library code uses the constants of `hsmmkit.utils.clock`.
 
 ## Where the grid must be regular
@@ -48,11 +48,10 @@ spacing and `\Delta \equiv 1`.
 | `y_t` | `PreparedDataset.observations` `(T, M)`, with `mask` |
 | `z^\pi_t, z^d_t, z^e_t` | `cov_transition`, `cov_duration`, `cov_emission` `(T, K)` |
 | lag | `data.covariates[].lag` |
-| `H` | `data.clock_options.bars_per_day` |
 
 ## Clocks are registered components (E10-T03)
 
 A clock defines `Δ_t` and the future grid of a forecast. The core registers `steps` (`Δ ≡ 1`) and `calendar`
-(`Δ_t` in years from the timestamps); the finance application registers `trading` (`Δ = 1/(252 H)`, `H` =
-`data.clock_options.bars_per_day`). Choose the clock with `data.clock`; its options go in `data.clock_options`.
-See ADR-0015.
+(`Δ_t` in years from the timestamps); an application registers its own (see
+[Extending: clocks](../guide/extending/clocks.md)). Choose the clock with `data.clock`; its options go in
+`data.clock_options`. See ADR-0015.

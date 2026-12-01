@@ -41,3 +41,8 @@ then failed (absorbing). The tutorial
 3. computes mid-distribution **pseudo-residuals** (the explicit engine's one-step predictive regime distribution
    is used);
 4. estimates **bootstrap standard errors** of the log-rates by parametric simulation from the explicit model.
+
+## Finance tutorial
+
+The tutorial for market regimes (providers, the trading clock, strategies) belongs to the documentation of the
+finance application; the [case study](../guide/extending/case_study.md) shows how it is built on `hsmmkit`.

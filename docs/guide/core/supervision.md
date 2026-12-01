@@ -1,5 +1,7 @@
 # Supervision: labels and boundaries
 
+<!-- Implements: FR-SV01, FR-SV02, FR-SV03 -->
+
 `data.labels` gives full or partial supervision; the engines treat it as a mask on the state paths (ADR-0019).
 
 ```yaml

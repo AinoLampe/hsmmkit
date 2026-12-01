@@ -43,52 +43,80 @@ extra_javascript:
 
 nav:
   - Home: index.md
-  - Guide:
-      - Overview: guide/index.md
+  - Getting started:
       - Install: guide/install.md
       - Quickstart: guide/quickstart.md
+      - Concepts: guide/concepts.md
+      - Tutorials: tutorials/index.md
+  - Core guide:
+      - Overview: guide/index.md
       - Data contracts: guide/contracts.md
       - Data sources: guide/data_sources.md
-      - Preparation: guide/preparation.md
-      - Configuration reference: guide/config.md
-      - Forecasting: guide/forecasting.md
-      - Model bundle: guide/bundle.md
-      - Output files: guide/outputs.md
+      - Preparation and supports: guide/preparation.md
+      - Clocks and supports: guide/core/clocks.md
+      - Emission and duration families: guide/core/families.md
+      - Durations, topology, censoring: guide/core/durations_topology.md
+      - Supervision (labels): guide/core/supervision.md
+      - Several sequences: guide/core/sequences.md
       - Choosing an estimator: guide/estimators.md
+      - Forecasting: guide/forecasting.md
       - Backtesting: guide/backtesting.md
       - Cross-validation: guide/cv.md
       - Model selection (grid): guide/core/model_selection.md
       - Uncertainty (bootstrap): guide/core/uncertainty.md
       - Model adequacy (residuals, PPC): guide/core/adequacy.md
-      - Recovery scenarios and selftest: guide/core/validation.md
-      - scikit-learn interface: guide/core/sklearn.md
-      - pandas / xarray / hmmlearn: guide/core/conversions.md
+      - Online filtering: guide/core/online.md
+      - Interoperability:
+          - scikit-learn: guide/core/sklearn.md
+          - pandas / xarray / hmmlearn / ArviZ: guide/core/conversions.md
       - Plotting: guide/core/plotting.md
+      - Recovery scenarios and selftest: guide/core/validation.md
       - Validation: guide/validation.md
+      - Model bundle: guide/bundle.md
+      - Output files: guide/outputs.md
+      - Presets and gates: guide/presets.md
       - Python API and CLI: guide/project.md
       - Command line: guide/cli.md
-      - Presets and gates: guide/presets.md
-      - Tutorials: tutorials/index.md
-      - Supervision (labels): guide/core/supervision.md
-      - Online filtering: guide/core/online.md
-      - Extending:
-          - Overview: guide/extending/index.md
-          - Emission families: guide/extending/families.md
-          - Plug-ins: guide/extending/plugins.md
-      - Deprecations: guide/deprecations.md
+      - Reference pages:
+          - Command line (generated): generated/cli.md
+          - Configuration reference: guide/config.md
+          - Families table (generated): generated/families.md
+          - Estimator parity (generated): generated/estimator_parity.md
+          - Reference overview: guide/core/cli_reference.md
       - Troubleshooting: guide/troubleshooting.md
+  - Extending:
+      - Overview: guide/extending/index.md
+      - Emission families: guide/extending/families.md
+      - Plug-ins, entry points, scaffold: guide/extending/plugins.md
+      - Sources: guide/extending/sources.md
+      - Clocks: guide/extending/clocks.md
+      - Metrics: guide/extending/metrics.md
+      - Presets: guide/extending/presets.md
+      - Stability and deprecation policy: guide/extending/stability.md
+      - "Case study: the finance application": guide/extending/case_study.md
   - Math:
       - Time conventions: math/time.md
+      - Clocks: math/clocks.md
       - Parameters: math/parameters.md
       - Emissions: math/emissions.md
       - Durations: math/durations.md
       - Transitions: math/transitions.md
+      - Transition topology: math/topology.md
+      - Left-censoring: math/left_censoring.md
       - Higher-order memory: math/higher_order.md
       - State space: math/statespace.md
       - Engines: math/engines.md
       - Explicit-duration engine: math/engine_explicit.md
-      - Estimation: math/estimation.md
+      - Batches of sequences: math/batching.md
+      - Estimation (MAP): math/estimation.md
+      - EM and GEM: math/em_gem.md
+      - Forward-filtering backward-sampling: math/ffbs.md
+      - Variational Bayes: math/vb.md
+      - MCMC: math/mcmc.md
+      - Supervision: math/supervision.md
+      - Online inference: math/online.md
       - Model selection: math/model_selection.md
+      - Segmentation and clustering metrics: math/segmentation_metrics.md
       - Forecasting: math/forecasting.md
       - Evaluation: math/evaluation.md
   - API reference:
@@ -101,6 +129,12 @@ nav:
       - Inference: api/inference.md
       - Evaluation: api/evaluation.md
       - Persistence and utilities: api/persistence.md
+      - Model selection and uncertainty: api/selection.md
+      - Online inference: api/online.md
+      - Interoperability: api/interop.md
+      - Plotting: api/plot.md
+      - Plug-ins, contract suites, presets: api/extending.md
+  - Deprecations: guide/deprecations.md
   - Releases:
       - hsmmkit 0.1.0: releases/hsmmkit-0.1.0.md
       - regimekit 0.2.0 (history): releases/0.2.0.md

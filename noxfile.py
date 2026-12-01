@@ -79,8 +79,10 @@ def recovery_smoke(session: nox.Session) -> None:
 
 @nox.session
 def docs(session: nox.Session) -> None:
-    """Regenerate the config reference from the schema, then a strict mkdocs build."""
-    session.run("uv", "run", "python", "scripts/gen_config_reference.py", external=True)
+    """Regenerate the generated pages, check requirement coverage, then a strict mkdocs build."""
+    for script in ("gen_config_reference", "gen_families_table", "gen_cli_reference"):
+        session.run("uv", "run", "python", f"scripts/{script}.py", external=True)
+    session.run("uv", "run", "python", "scripts/check_req_coverage.py", external=True)
     session.run("uv", "run", "mkdocs", "build", "--strict", external=True)
 
 

@@ -6,9 +6,9 @@ See [Math → Evaluation](../math/evaluation.md) for the governing metric formul
 
 `hsmmkit.evaluation.metrics` holds a name-resolved registry (`resolve(names)`; an unknown name raises
 `ConfigError` at `evaluation.metrics`). A metric is a function of a context (`forecast`, `realized`,
-`horizon`, `posterior`, `fit`, `labels`, `strategy`) with declared `needs`; a runner skips metrics whose
-needs it cannot meet. Predictive metrics compare the realized cumulative return `Y_h = sum_{k<=h} y_{t+k}`
-with the forecast samples of the cumulative return at step `h`.
+`horizon`, `posterior`, `fit`, `labels`, or the frames of origin hooks) with declared `needs`; a runner skips metrics whose
+needs it cannot meet. Predictive metrics compare the realized cumulative value `Y_h = sum_{k<=h} y_{t+k}`
+with the forecast samples of the cumulative value at step `h`.
 
 | Name | Needs | Value |
 |---|---|---|
@@ -26,7 +26,7 @@ with the forecast samples of the cumulative return at step `h`.
 | `covering` | posterior, labels | `(1/T) sum_A |A| max_B IoU(A, B)` over the true segments `A` and predicted segments `B` |
 | `hamming_matched`, `confusion_matched` | posterior, labels | accuracy after Hungarian matching of regime ids; the matched confusion matrix as fractions of the steps |
 | `ari`, `nmi` | posterior, labels | adjusted Rand index and normalized mutual information (arithmetic mean), no matching needed |
-| `sharpe`, `max_drawdown`, `turnover`, `hit_rate` | strategy | see [Strategies](#strategies) |
+| metrics of an application | origin-hook frames | an application registers metrics that read the frames its origin hooks return |
 
 The forecast metrics read `forecast.samples`, so the forecast must keep its samples. With `M > 1` series,
 scalar metrics return `<name>_<m>` entries.
@@ -68,8 +68,7 @@ For every fold:
    step uses the last *observed* covariate row (see [Forecasting](forecasting.md)).
 
 Metrics that need a decoded posterior (`aic`, `bic`, `icl`, `regime_*`) are evaluated once per fold on the
-train window and stored with `horizon == 0`; metrics that need labels or a strategy trace are skipped
-(see [Strategies](#strategies)). Dict-valued metrics become `<metric>.<key>` rows (`pit_coverage.coverage_90`).
+train window and stored with `horizon == 0`; metrics that need labels or an origin-hook frame that is not available are skipped. Dict-valued metrics become `<metric>.<key>` rows (`pit_coverage.coverage_90`).
 
 `BacktestResult.folds` is the `fold_table` plus `fit_time` (seconds). `metrics` has one row per
 `(fold, horizon, metric)` (mean over the fold's origins; `rmse` is the root mean square). `summary` has one
@@ -93,8 +92,7 @@ padded length.
 
 ## Command line
 
-`hsmmkit backtest CONFIG` fetches the data (respecting `--offline`), runs `run_backtest` with the
-configured strategy and writes the files listed in [Outputs](outputs.md#backtest-files), including
+`hsmmkit backtest CONFIG` fetches the data (respecting `--offline`), runs `run_backtest` and writes the files listed in [Outputs](outputs.md#backtest-files), including
 `report.md`. `hsmmkit compare CONFIG... [--reuse] [--allow-mixed] [--metric M]` backtests several
 configurations on the same data snapshot and writes `compare.parquet` / `compare.md`.
 

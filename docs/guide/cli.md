@@ -31,4 +31,4 @@ app = build_app(name="mytool", config_cls=MyConfig, project_cls=MyProject, extra
 ```
 
 `regimekit` (market-regime detection) is an example extension: it adds `fetch`, market-data providers, a
-`trading` clock and trading strategies on top of this core.
+`trading` clock and position-based evaluation on top of this core.

@@ -1,5 +1,7 @@
 # Model adequacy: pseudo-residuals and posterior predictive checks
 
+<!-- Implements: FR-EV06 -->
+
 `estimation.diagnostics` selects the adequacy sections that `hsmmkit fit` adds to `fit_report.json`
 (`diagnostics.pseudo_residuals`, `diagnostics.ppc`); the default is `[pseudo_residuals]`.
 

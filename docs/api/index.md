@@ -14,3 +14,8 @@ document the packages it is built from. Layer rule: `model`, `statespace`, `engi
 | [Inference](inference.md) | `hsmmkit.inference` |
 | [Evaluation](evaluation.md) | `hsmmkit.evaluation` |
 | [Persistence and utilities](persistence.md) | `hsmmkit.persistence`, `hsmmkit.utils` |
+| [Model selection and uncertainty](selection.md) | `hsmmkit.selection` |
+| [Online inference](online.md) | `hsmmkit.online` |
+| [Interoperability](interop.md) | `hsmmkit.interop` |
+| [Plotting](plot.md) | `hsmmkit.plot` |
+| [Plug-ins, contract suites, presets](extending.md) | `hsmmkit.plugins`, `hsmmkit.testing`, `hsmmkit.presets`, `hsmmkit.scaffold` |

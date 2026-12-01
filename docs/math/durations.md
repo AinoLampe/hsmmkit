@@ -1,5 +1,7 @@
 # Durations
 
+<!-- Implements: FR-DU03, FR-DU05 -->
+
 Each `DurationFamily` gives the sojourn-length pmf `p_i(d)` over `d` steps in regime `i` (geometric, shifted
 negative-binomial, Poisson, Gamma, Weibull, log-normal, or nonparametric over `D_max`, per family):
 
@@ -26,11 +28,11 @@ $$
 `NegBinDuration(r=(1, ..., 1))` exactly, since the advance-probability formula does not depend on `r`.
 
 `\lambda_i` (exit/advance rate, `duration.rate (N,)` positive) is in clock units: per year under the
-`trading`/`calendar` clocks, per step under `steps` (`\Delta_t \equiv 1`) — no code branches on the clock
+`calendar` clock (or an application's year-based clock), per step under `steps` (`\Delta_t \equiv 1`) — no code branches on the clock
 name (CLAUDE.md §3.2). `mean_sojourn(theta, nominal_dt)` reports `E[d] \cdot \text{nominal\_dt}` (renamed
 from `mean_sojourn_years`, Part II §15.7/CLAUDE.md §3.1), and `init_from_mean_sojourn(mean_steps,
 nominal_dt)` inverts it to a rate: `\lambda_i = r_i / (m_i \cdot \text{nominal\_dt})` (`r_i = 1` for
-geometric). `init_mean_sojourn_days` needs a clock/`bars_per_day`-aware days-to-steps conversion that only
+geometric). `init_mean_sojourn_days` needs a clock-aware days-to-steps conversion that only
 `model/build.py` has (CLAUDE.md §3.3); `DurationFamily.from_config` accepts `init_mean_sojourn_steps`
 directly and rejects `init_mean_sojourn_days` with a `ConfigError` pointing at that boundary.
 
@@ -48,7 +50,7 @@ p_i(d) = \frac{F_i(d\Delta) - F_i((d-1)\Delta)}{F_i(D_{\max}\Delta)}
 $$
 
 (truncated at `D_max` and renormalized, so every row sums to 1). Parameters are in clock units, like the
-phase families (per year under `trading`/`calendar`, per step under `steps`).
+phase families (per year under `calendar`, per step under `steps`).
 
 | Family | Parameters | Mean sojourn (clock units) | Entry-time link |
 |---|---|---|---|
@@ -59,7 +61,7 @@ phase families (per year under `trading`/`calendar`, per step under `steps`).
 | `nonparametric` | `duration.logits (N, D_max)`, domain `pmf` | `\Delta \sum_d d\,p(d)` | none |
 
 The link is `c_i^\top z_{\text{entry}}` with `duration.c (N, K_d)`: `log_pmf(theta, d_max, nominal_dt, z_entry)`
-returns `(N, D_max)` for a `(K_d,)` entry value and `(T, N, D_max)` for `(T, K_d)`. The `pmf` bijector returns
+returns `(N, D_max)` for a `(K_d,)` entry value and `(T, N, D_max)` for `(T, K_d)`. The `pmf` bijector gives
 the constrained simplex values, so `duration.logits` already holds probabilities (`log_pmf` is their log).
 Grid cells whose probability underflows are floored at `10^{-300}` so `log` and its gradient stay finite.
 
