@@ -58,6 +58,7 @@ dev = [
   "python-semantic-release>=10.7.0",
   "xarray>=2026.9.0",
   "statsmodels>=0.15.0",
+  "hmmlearn>=0.3.3",
 ]
 
 [project.scripts]

@@ -35,6 +35,18 @@ class FitResult:
     pruned_states: tuple[int, ...] = ()
     """Regimes with expected occupancy below `estimation.vb.prune_below` (VB; the model keeps them)."""
 
+    def to_pandas(self) -> Any:  # noqa: ANN401
+        """The parameters in long format `name, index, value, se` (E16-T02)."""
+        from hsmmkit.interop.pandas import fit_frame
+
+        return fit_frame(self)
+
+    def to_xarray(self, *, state_names: Any = None, series_names: Any = None) -> Any:  # noqa: ANN401
+        """A `Dataset` with one variable per parameter (extra `xarray`; E16-T02)."""
+        from hsmmkit.interop.xarray import fit_to_dataset
+
+        return fit_to_dataset(self, state_names=state_names, series_names=series_names)
+
     @property
     def elbo(self) -> float | None:
         """The final ELBO of a variational fit (`-objective`), `None` for every other estimator."""
