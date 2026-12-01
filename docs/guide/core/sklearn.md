@@ -18,8 +18,8 @@ model.score(X)  # total log-likelihood (the GridSearchCV default scorer)
 
 | call | behaviour |
 |---|---|
-| `HSMM(n_states, emission, duration, r, topology, estimator, engine, covariance, covariate_columns, covariate_use, random_state, **config_overrides)` | stores the arguments only; the model is built in `fit` from a `ProjectConfig` with `clock: steps` and the data-driven starting values; `config_overrides` keys are dotted configuration paths (`"estimation.restarts": 4`, `"model.d_max": 80`) |
-| `fit(X, y=None, *, lengths=None)` | `lengths` as in `hmmlearn` (`None`: one sequence); `y`: int regime labels, `-1` unknown, become allowed-state sets of the constraint layer; `covariate_columns` are split off `X` and feed the entry points `covariate_use` (default transitions; the rows are used as given, i.e. they must be the values known at the previous step); `sample_weight` raises `ValueError` |
+| `HSMM(n_states, emission, duration, r, topology, estimator, engine, covariance, covariate_columns, random_state, **config_overrides)` | stores the arguments only; the model is built in `fit` from a `ProjectConfig` with `clock: steps` and the data-driven starting values; `config_overrides` keys are dotted configuration paths (`"estimation.restarts": 4`, `"model.d_max": 80`) |
+| `fit(X, y=None, *, lengths=None)` | `lengths` as in `hmmlearn` (`None`: one sequence); `y`: int regime labels, `-1` unknown, become allowed-state sets of the constraint layer; `covariate_columns` are split off `X` and feed the transitions (the rows are used as given, i.e. they must be the values known at the previous step; duration and emission covariates need the configuration API); `sample_weight` raises `ValueError` |
 | `predict(X, lengths=None, y=None)` | Viterbi regimes; a (partial) `y` constrains the decoding, a fully labelled `y` is returned unchanged |
 | `predict_proba(X, lengths=None, filtered=False)` | smoothed or filtered probabilities `(sum T_b, N)` |
 | `score(X, y=None, *, lengths=None)`, `score_samples(X, lengths=None)` | total log-likelihood; one-step predictive log-density per row |

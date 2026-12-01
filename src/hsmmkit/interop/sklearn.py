@@ -3,10 +3,10 @@
 
 `HSMM(BaseEstimator)` maps the familiar API onto a `ProjectConfig` with `clock: steps` and the core
 pipeline (`estimation.fit`, `inference.decode`). The constructor stores its arguments only;
-`fit(X, lengths=None, y=None)` takes `X (sum T_b, M)` with `lengths` as in `hmmlearn` (`None`: one
-sequence), splits `covariate_columns` off `X` as covariates (entry points `covariate_use`, default
-transitions; the rows are used as given: they must already be the values known at the previous step), and
-turns integer labels `y` (`-1` unknown) into allowed-state sets of the constraint layer.
+`fit(X, y=None, *, lengths=None)` takes `X (sum T_b, M)` with `lengths` as in `hmmlearn` (`None`: one
+sequence), splits `covariate_columns` off `X` as covariates of the transitions (the rows are used as
+given: they must already be the values known at the previous step), and turns integer labels `y`
+(`-1` unknown) into allowed-state sets of the constraint layer.
 `config_overrides` are dotted configuration paths (`"estimation.restarts": 4`).
 
 Importing this module needs scikit-learn (`pip install 'hsmmkit[sklearn]'`); `import hsmmkit` does not.
@@ -46,6 +46,7 @@ if TYPE_CHECKING:
 __all__ = ["HSMM"]
 
 _DISCRETE = {"poisson", "bernoulli", "categorical"}
+_SECTIONS = {"project", "data", "model", "estimation", "forecast", "evaluation", "output", "online"}
 _EXPLICIT = {"gamma", "weibull", "lognormal", "poisson", "nonparametric"}
 _DEFAULT_SOJOURN = 10.0
 
@@ -114,7 +115,6 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
         engine: `expanded` or `explicit` (explicit durations force `explicit`).
         covariance: `diag` or `full` Gaussian covariance.
         covariate_columns: column indices of `X` that are covariates.
-        covariate_use: entry points the covariates feed (default `("transition",)`; others need overrides).
         random_state: int (or `RandomState` / `Generator`; `None` means 0) -> `project.seed`.
         **config_overrides: dotted configuration paths, e.g. `"estimation.restarts": 4`.
     """
@@ -130,7 +130,6 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
         engine: str = "expanded",
         covariance: str = "diag",
         covariate_columns: Sequence[int] | None = None,
-        covariate_use: Sequence[str] = ("transition",),
         random_state: Any = None,
         **config_overrides: Any,
     ) -> None:
@@ -144,7 +143,6 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
         self.engine = engine
         self.covariance = covariance
         self.covariate_columns = covariate_columns
-        self.covariate_use = covariate_use
         self.random_state = random_state
         self.config_overrides = dict(config_overrides)
 
@@ -256,13 +254,8 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
         if n_cov:
             names = [f"c{i}" for i in range(n_cov)]
             raw["data"]["source"]["covariate_columns"] = names
-            raw["data"]["covariates"] = [
-                {"name": c, "lag": 1, "use_in": list(self.covariate_use)} for c in names
-            ]
-            for entry in self.covariate_use:
-                raw["model"][
-                    {"transition": "transition", "duration": "duration", "emission": "emission"}[entry]
-                ]["covariates"] = names
+            raw["data"]["covariates"] = [{"name": c, "lag": 1, "use_in": ["transition"]} for c in names]
+            raw["model"]["transition"]["covariates"] = names
         for key, value in self.config_overrides.items():
             _set_path(raw, key, value)
         return raw
@@ -282,12 +275,14 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
             ensure_min_samples=2 if reset else 1,
         )
         cols = list(self.covariate_columns or [])
+        if any(not 0 <= c < arr.shape[1] for c in cols):
+            raise ValueError(f"covariate_columns {cols} out of range for X with {arr.shape[1]} columns")
         keep = [i for i in range(arr.shape[1]) if i not in cols]
         if not keep:
             raise ValueError("every column of X is a covariate: no observation columns left")
         obs, cov = arr[:, keep], (arr[:, cols] if cols else None)
-        if self.emission in _DISCRETE and not np.all(obs == np.floor(obs)):
-            raise ValueError(f"the {self.emission} emission needs integer-valued X")
+        if self.emission in _DISCRETE and not (np.all(obs == np.floor(obs)) and np.all(obs >= 0)):
+            raise ValueError(f"the {self.emission} emission needs non-negative integer-valued X")
         sizes = [arr.shape[0]] if lengths is None else [int(n) for n in lengths]
         if sum(sizes) != arr.shape[0] or any(n < 1 for n in sizes):
             raise ValueError("lengths must be positive and sum to the number of rows of X")
@@ -336,14 +331,17 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
             raise TypeError(
                 f"fit() got unexpected keyword arguments {sorted(set(fit_params) - {'sample_weight'})}"
             )
+        for stale in ("means_", "transmat_"):
+            if hasattr(self, stale):
+                delattr(self, stale)
         obs, cov, sizes = self._check(X, reset=True, lengths=lengths)
-        if y is not None:
-            arr_y = np.asarray(y)
-            if arr_y.ndim == 1 and arr_y.shape[0] != obs.shape[0] and int(arr_y.sum()) == obs.shape[0]:
-                raise ValueError(
-                    "the second argument of fit is `y` (labels); pass the sequence lengths as `lengths=`"
-                )
+        self._lengths_trap(y, obs.shape[0])
         labels = self._labels(y, obs.shape[0])
+        bad = [k for k in self.config_overrides if k.split(".")[0] not in _SECTIONS]
+        if bad:
+            raise ValueError(
+                f"unknown configuration override(s) {bad}; keys start with one of {sorted(_SECTIONS)}"
+            )
         raw = self._raw(obs, 0 if cov is None else cov.shape[1])
         if labels is not None:
             raw.setdefault("data", {})["labels"] = {"source": "column", "column": "label"}
@@ -353,10 +351,7 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
         except ConfigError as exc:
             raise ValueError(str(exc)) from exc
         names = tuple(f"c{i}" for i in range(0 if cov is None else cov.shape[1]))
-        cov_names = {}
-        if names:
-            for entry in self.covariate_use:
-                cov_names[entry] = names
+        cov_names = {"transition": names} if names else {}
         spec: ModelSpec = build_model_spec_from(
             cfg, BuildInputs(n_series=obs.shape[1], cov_names=cov_names, clock="steps", nominal_dt=1.0)
         )
@@ -376,7 +371,9 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
         elif "emission.eta" in params and self.emission == "poisson":
             self.means_ = np.exp(np.asarray(params["emission.eta"])).reshape(self.n_states, -1)
         if "transition.pi_rows" in params:
-            self.transmat_ = self._jump_matrix(np.asarray(params["transition.pi_rows"]))
+            rows = np.asarray(params["transition.pi_rows"])
+            if rows.shape == (self.n_states, self.n_states - 1):  # a full topology
+                self.transmat_ = self._jump_matrix(rows)
         return self
 
     @staticmethod
@@ -384,8 +381,17 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
         n = pi_rows.shape[0]
         out = np.zeros((n, n))
         for i in range(n):
-            out[i, np.arange(n) != i] = pi_rows[i] if pi_rows.shape[1] == n - 1 else pi_rows[i][: n - 1]
+            out[i, np.arange(n) != i] = pi_rows[i]
         return out
+
+    @staticmethod
+    def _lengths_trap(y: Any, n_rows: int) -> None:
+        """A second positional argument that looks like `lengths` (hmmlearn order) is an error, not labels."""
+        if y is None:
+            return
+        arr = np.asarray(y)
+        if arr.ndim == 1 and arr.shape[0] != n_rows and int(arr.sum()) == n_rows:
+            raise ValueError("the second argument is `y` (labels); pass the sequence lengths as `lengths=`")
 
     def _labels(self, y: Any, n_rows: int) -> np.ndarray | None:
         """`y` as int labels (`-1` unknown), validated against the rows of `X` and `n_states`."""
@@ -421,6 +427,7 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
 
     def score(self, X: Any, y: Any = None, *, lengths: Sequence[int] | None = None) -> float:
         """Total log-likelihood of the sequences (`y` is ignored; `lengths` is keyword-only)."""
+        self._lengths_trap(y, np.shape(X)[0])
         return float(sum(p.loglik for p in self._decoded(X, lengths)))
 
     def score_samples(self, X: Any, lengths: Sequence[int] | None = None) -> np.ndarray:
@@ -449,15 +456,15 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
 
     def sample(self, n_samples: int = 1, random_state: Any = None) -> tuple[np.ndarray, np.ndarray]:
         """`(X, regimes)` of `n_samples` simulated steps (models without covariates)."""
-        from hsmmkit.statespace.builders import build_expanded, build_explicit
+        from hsmmkit.statespace.builders import build_expanded
 
         _sk_validation.check_is_fitted(self, "result_")
         if self.covariate_columns:
             raise ValueError("sample is not available for models with covariates")
         spec = self.result_.spec
-        space = build_explicit(spec) if spec.engine == "explicit" else build_expanded(spec)
         if spec.engine == "explicit":
             raise ValueError("sample is not available for the explicit-duration engine")
+        space = build_expanded(spec)
         seed = _seed_of(self.random_state if random_state is None else random_state)
         res = simulate_paths(
             key_for(seed), self.result_.params, spec, space, jnp.ones(int(n_samples)), None, None, None, 1

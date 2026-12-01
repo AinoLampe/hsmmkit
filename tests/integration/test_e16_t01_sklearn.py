@@ -49,7 +49,7 @@ def test_e16_t01_the_applicable_scikit_learn_estimator_checks_pass() -> None:
 
 
 def test_e16_t01_lengths_split_the_sequences_like_hmmlearn() -> None:
-    """AC2 (semantics): `score(X, lengths=...)` is the sum over the sequences; `decode` agrees with `predict`."""
+    """AC2 (semantics): `score(X, lengths=...)` sums over the sequences; `decode` agrees with `predict`."""
     x, _ = _data()
     est = HSMM(n_states=3, duration="geometric", **_FAST).fit(x)
     parts = [x[:300], x[300:700], x[700:]]
@@ -115,7 +115,7 @@ def test_e16_t01_input_validation_and_unsupported_arguments() -> None:
         HSMM(n_states=2, duration="geometric").fit(x, sample_weight=np.ones(len(x)))
     with pytest.raises(ValueError, match="integer"):
         HSMM(n_states=2, emission="poisson", duration="geometric").fit(x)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"Expected 2D"):
         HSMM(n_states=2, duration="geometric").fit(x[:, 0])
     with pytest.raises(ValueError, match="one label per row"):
         HSMM(n_states=2, duration="geometric").fit(x, y=np.zeros(5, dtype=int))
@@ -138,7 +138,7 @@ def test_e16_t01_counts_negbin_and_explicit_durations_and_the_extensions() -> No
     assert xs.shape == (40, 1)
     assert set(np.unique(zs)) <= {0, 1}
     fc = est.forecast(counts, 5, n_sim=30)
-    assert fc.samples.shape[0] == 30 if hasattr(fc, "samples") and fc.samples is not None else True
+    assert type(fc).__name__ == "ForecastResult"
     gamma = HSMM(n_states=2, duration="gamma", **{"estimation.restarts": 1, "estimation.max_iter": 40})
     x, _ = _data(4, 300)
     gamma.fit(x)
@@ -156,3 +156,32 @@ def test_e16_t01_covariate_columns_feed_the_transitions() -> None:
     assert est.predict(np.hstack([x, cov])).shape == (500,)
     with pytest.raises(ValueError, match="features"):
         est.predict(x)
+
+
+def test_e16_t01_misuse_is_reported_and_a_refit_drops_stale_attributes() -> None:
+    """Positional hmmlearn `lengths` in `score`, an unknown override key, stale `means_` after a refit."""
+    x, _ = _data(6, 300)
+    est = HSMM(n_states=2, duration="geometric", **_FAST).fit(x)
+    with pytest.raises(ValueError, match="lengths="):
+        est.score(x, [100, 200])
+    with pytest.raises(ValueError, match="unknown configuration override"):
+        HSMM(n_states=2, duration="geometric", **{"estmation.restarts": 1}).fit(x)
+    assert hasattr(est, "transmat_")
+    est.set_params(covariate_columns=[1])
+    with pytest.raises(ValueError, match="covariate_columns"):
+        est.fit(x)  # one column left after the split: no observation columns
+    assert not hasattr(est, "transmat_")
+    with pytest.raises(ValueError, match="non-negative"):
+        HSMM(n_states=2, emission="poisson", duration="geometric").fit(-np.ones((20, 1)))
+
+
+def test_e16_t01_import_hsmmkit_does_not_import_scikit_learn() -> None:
+    """The extra stays lazy: `import hsmmkit` and `hsmmkit.interop` load no scikit-learn module."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys, hsmmkit, hsmmkit.interop;"
+        "sys.exit(int(any(m.startswith('sklearn') for m in sys.modules)))"
+    )
+    assert subprocess.run([sys.executable, "-I", "-c", code], check=False).returncode == 0
