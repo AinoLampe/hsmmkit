@@ -32,3 +32,5 @@ finance vocabulary; the core must not know it (ADR-0014).
 ## Status
 
 accepted
+
+Implemented by: E10-T03.

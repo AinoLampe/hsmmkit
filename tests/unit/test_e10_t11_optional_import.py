@@ -1,4 +1,4 @@
-"""E10-T11: `optional_import`, extras in `pyproject.toml`, the deprecated `mcmc` alias."""
+"""E10-T11: `optional_import` and the extras in `pyproject.toml` (the `mcmc` alias was removed by E17-T03)."""
 
 from __future__ import annotations
 
@@ -32,12 +32,12 @@ def test_e10_t11_missing_module_names_the_extra(
 
 
 def test_e10_t11_extras_table() -> None:
-    """The extras of the ticket exist; `mcmc` resolves the same packages as `bayes` (AC3)."""
+    """The extras of the ticket exist; the deprecated `mcmc` alias is gone (removed in 0.5.0, ADR-0025)."""
     extras = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"][
         "optional-dependencies"
     ]
-    assert {"gpu", "plot", "sklearn", "bayes", "mcmc", "xarray", "all"} <= set(extras)
-    assert extras["mcmc"] == extras["bayes"]
+    assert {"gpu", "plot", "sklearn", "bayes", "xarray", "all"} <= set(extras)
+    assert "mcmc" not in extras
     assert extras["all"] == ["hsmmkit[plot,sklearn,bayes,xarray]"]
     assert any(d.startswith("arviz") for d in extras["bayes"])
 
@@ -64,7 +64,7 @@ def test_e10_t11_no_extra_package_is_imported_at_module_level() -> None:
 
 
 def test_e10_t11_deprecations_page_lists_the_mcmc_alias() -> None:
-    """`docs/guide/deprecations.md` documents the alias and its removal version."""
+    """`docs/guide/deprecations.md` records the alias and its removal version."""
     text = (ROOT / "docs" / "guide" / "deprecations.md").read_text(encoding="utf-8")
     assert "hsmmkit[mcmc]" in text
     assert "0.5.0" in text

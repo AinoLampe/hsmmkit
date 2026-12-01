@@ -1,6 +1,7 @@
 # ADR-0020: Vendored Hungarian algorithm instead of a scipy runtime dependency
 
 Status: accepted (E14-T03).
+Implemented by: E14-T03.
 
 ## Context
 

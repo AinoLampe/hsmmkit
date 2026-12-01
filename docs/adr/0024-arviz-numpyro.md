@@ -1,6 +1,7 @@
 # ADR-0024: ArviZ as the Bayesian output format, NumPyro as the only sampler backend in 0.x
 
 Status: accepted (E13-T06a)
+Implemented by: E13-T06a, E13-T06b.
 
 ## Context
 

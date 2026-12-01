@@ -23,7 +23,6 @@ For use without the dev tools: `uv sync` installs only the runtime dependencies.
 | `plot` | `matplotlib` | `uv sync --extra plot` |
 | `sklearn` | `scikit-learn` | `uv sync --extra sklearn` |
 | `bayes` | `numpyro`, `arviz` | `uv sync --extra bayes` |
-| `mcmc` | same as `bayes` | deprecated alias, removed in 0.5.0 ([deprecations](deprecations.md)) |
 | `xarray` | `xarray` | `uv sync --extra xarray` (the `xarray` source) |
 | `all` | `plot`, `sklearn`, `bayes`, `xarray` | `uv sync --extra all` |
 

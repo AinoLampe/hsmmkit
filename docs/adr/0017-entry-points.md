@@ -1,6 +1,7 @@
 # ADR-0017: Entry-point plug-ins and the `hsmmkit.testing` public contract
 
 Status: accepted (E16-T04).
+Implemented by: E16-T04, E16-T06.
 
 ## Context
 

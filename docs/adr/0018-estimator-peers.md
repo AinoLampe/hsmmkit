@@ -1,6 +1,7 @@
 # ADR-0018: EM, GEM, VB and MCMC are peers of MAP behind one `Estimator` interface
 
 Status: accepted (E13-T02a)
+Implemented by: E13-T02a, E13-T02b, E13-T03a, E13-T03b, E13-T05a, E13-T05b, E13-T06a, E13-T06b, E13-T07.
 
 ## Context
 

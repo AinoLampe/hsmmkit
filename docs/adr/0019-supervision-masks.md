@@ -1,6 +1,7 @@
 # ADR-0019: Supervision as engine-level masks
 
 Status: accepted (E12-T06).
+Implemented by: E12-T06.
 
 ## Context
 
