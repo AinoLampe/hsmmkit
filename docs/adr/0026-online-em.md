@@ -50,8 +50,11 @@ S_t      = sum_j alpha_t(j) rho_t(j)        theta_t = m_step(S_t)  for t >= t_mi
    **explicit engine** — its `(regime, elapsed)` state would make `rho` `(N D_max, K)` and the update
    `O((N D_max)^2 K)` per step, and nonparametric duration pmfs have no per-step form. `duration_conditioning` other than `current` is out
    of scope too (batch EM refuses it as well). An unsupported model raises a `ConfigError` naming the component.
-3. **Defaults.** `kappa = 0.7` (inside `(0.5, 1]`, best of the measured values; `kappa = 1` is allowed and means
-   "stationary data"), burn-in `t_min = max(500, 25 * n_free)` observations with the parameters held fixed while
+3. **Defaults.** `kappa = 0.7` for the lowest drift-tracking error, **amended in E15-T05 to `0.6`**: the
+   implementation measured the response to a step change of a scale (`1.2 -> 1.8`, step at `t = 2000` / `3000`, three
+   seeds): `kappa = 0.6` reaches 90 % of the step within 25-225 steps, `kappa = 0.7` needs 150-850, above the
+   500-step bound of E15-T05's AC1, while the linear-drift error is 3.5 % (0.6) vs 2.1 % (0.7), both far below 10 %
+   (`kappa = 1` is allowed and means "stationary data"), burn-in `t_min = max(500, 25 * n_free)` observations with the parameters held fixed while
    the statistics accumulate, `update_every = 1` (an integer `> 1` runs the M-step every `k` observations and counts
    observations, never calls), floors `sigma >= 1e-3` of the data scale, occupancy floor `1e-8` per state (a regime
    that is never visited keeps its previous parameters). Configuration under `online.em: {kappa, burn_in,

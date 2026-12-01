@@ -58,7 +58,7 @@ state = load_state("run/state", fit)  # PersistenceError if it belongs to anothe
 
 ## Command line and Python facade
 
-`hsmmkit stream CONFIG --model PATH [--input - | FILE] [--follow] [--state DIR] [--emit filtered,smoothed,events]
+`hsmmkit stream CONFIG --model PATH [--input - | FILE] [--follow] [--state DIR] [--emit filtered,smoothed,events,params]
 [--every k] [--strict]` reads CSV rows (a header with the observation columns, the optional time column and the
 raw covariate columns of the configuration) and writes one JSON line per processed row:
 `{"t", "time", "filtered", "smoothed_lag", "events"}`. `--every k` thins the output (lines with events are always
@@ -72,3 +72,39 @@ exits with 3 under `--strict`.
 are identical. Covariates are dated by row (print `t + 1 - lag`), leading rows without a covariate print are
 skipped as the offline `Preparer` trims them. The identity observation transform and emissions without own lags
 are supported. Against the offline filter the stream agrees to about `1e-14` (see above).
+
+
+## Online parameter updates (`online.em`)
+
+```yaml
+online:
+  em:
+    enabled: true
+    kappa: 0.6          # step size g_t = t^-kappa, 0.5 < kappa <= 1
+    burn_in: null       # observations before the first update (null: max(500, 25 * n_free))
+    update_every: 1     # M-step every k observations after the burn-in
+    components: [emission, duration, transition]
+```
+
+With `enabled: true` the filter re-estimates the parameters while it streams (Cappé & Moulines 2009, ADR-0026):
+running expected complete-data statistics `rho_t(s)` are updated from the filter's backward kernel with the step
+`g_t = t^-kappa`, and after the burn-in the closed-form M-steps of the batch EM (`estimation.mstep`) turn the
+running totals into new parameters. The current parameters live in `OnlineState.em` and replace the fit's in every
+step; `OnlineSession.snapshot_fit()` returns them as a `FitResult` (for `ModelStore.save`), and
+`hsmmkit stream --emit filtered,params` writes them with the output lines (every `--every` rows).
+
+* **What is updated.** Emission families with `sufficient_stats` / `m_step` (Gaussian, Poisson, Bernoulli,
+  categorical, MS-AR, mixtures, products), geometric and fixed-`r` negative-binomial durations and the jump
+  probabilities. Everything else (covariate links, Student-t, an explicit engine, priors) keeps the fitted values;
+  a component without a closed-form M-step is named in a `UserWarning` and dropped. The explicit engine is not
+  supported online (ADR-0026).
+* **`kappa`.** A smaller `kappa` forgets faster and follows drift sooner but is noisier: on the test series a
+  `+50 %` linear drift of one scale is tracked within 3.5 % (`kappa = 0.6`) and a `1.2 -> 1.8` step of a scale
+  reaches 90 % within 25-225 steps; `kappa = 1` never forgets (use it for stationary streams: with fixed
+  parameters the totals equal the offline E-step counts).
+* **Reproducibility.** The update is part of the jitted filter step: one row at a time, `update_many` and a state
+  save / load in the middle give bitwise equal states. With `enabled: false` (the default) the filter is bitwise
+  the one without online EM. A saved state records `online_em: true` and the state format version (2); a state
+  must be resumed by a filter with the same setting.
+* **Warm start.** With `initial` the history is streamed through the same recursion (it also counts towards the
+  burn-in).

@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from hsmmkit.online.session import OnlineSession
 
 POLL_SECONDS = 0.5
-EMIT_FIELDS = ("filtered", "smoothed", "events")
+EMIT_FIELDS = ("filtered", "smoothed", "events", "params")
 
 
 def _parse_emit(value: str) -> set[str]:
@@ -67,6 +67,7 @@ def _emit_line(result: dict[str, Any], emit: set[str]) -> str:
             "filtered": result["filtered"] if "filtered" in emit else None,
             "smoothed_lag": result["smoothed_lag"] if "smoothed" in emit else None,
             "events": result["events"] if "events" in emit else [],
+            **({"params": result.get("params")} if "params" in emit else {}),
         }
     )
 
@@ -85,6 +86,7 @@ def run_stream(
 ) -> int:
     """Process the CSV `stream` (header first) and write JSONL to `out`; returns the number of rows pushed."""
     stop = [False]
+    session.emit_params = "params" in emit
 
     def request_stop(signum: int, frame: Any) -> None:  # noqa: ANN401
         # raising (not just flagging) also ends a `readline()` blocked on an idle pipe; the `finally` below

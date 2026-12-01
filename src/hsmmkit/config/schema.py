@@ -670,7 +670,7 @@ class OnlineEmCfg(_Base):
     """
 
     enabled: bool = False
-    kappa: float = Field(default=0.7, gt=0.5, le=1.0)
+    kappa: float = Field(default=0.6, gt=0.5, le=1.0)
     burn_in: int | None = Field(default=None, ge=1)
     update_every: int = Field(default=1, ge=1)
     components: list[Literal["emission", "duration", "transition"]] = Field(

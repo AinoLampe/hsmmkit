@@ -120,7 +120,10 @@ class OnlineSession:
             nominal_dt=nominal_dt,
             lag=(online_cfg.lag if online_cfg else 0) if lag is None else lag,
             alerts=alerts,
+            em=online_cfg.em.model_dump() if online_cfg is not None and online_cfg.em is not None else None,
         )
+        self.emit_params = False
+        """Include the current parameters (`params`) in every `push` result (online EM only)."""
         self.state = self.filter.start(initial)
         self.events: list[AlertEvent] = []
         self.n_rows = int(self.state.t)
@@ -234,13 +237,16 @@ class OnlineSession:
         events: list[AlertEvent] = step[-1] if self.filter.rules else []
         self.events.extend(events)
         self._last_obs = y
-        return {
+        out: dict[str, Any] = {
             "t": int(self.state.t),
             "time": _time_json(time),
             "filtered": filtered.tolist(),
             "smoothed_lag": None if smoothed is None else smoothed.tolist(),
             "events": [e.to_dict() for e in events],
         }
+        if self.emit_params and self.state.em is not None:
+            out["params"] = {k: np.asarray(v).tolist() for k, v in self.state.em.theta.items()}
+        return out
 
     def push_many(self, rows: pd.DataFrame) -> pd.DataFrame:
         """`push` every row of `rows`; one output row per processed step.
@@ -262,6 +268,22 @@ class OnlineSession:
         return pd.DataFrame(out)
 
     # -- persistence ---------------------------------------------------------------------------
+
+    def snapshot_fit(self) -> FitResult:
+        """The fit with the current online-EM parameters (a `FitResult` that `ModelStore.save` can write).
+
+        Raises:
+            ConfigError: the session does not run online EM (`online.em.enabled`).
+        """
+        import dataclasses
+
+        from hsmmkit.model.params.manager import ParamManager
+
+        if self.state.em is None:
+            raise ConfigError("the session does not run online EM (online.em.enabled)", path="online.em")
+        theta = dict(self.state.em.theta)
+        manager = ParamManager(self.fit.spec.param_specs)
+        return dataclasses.replace(self.fit, params=theta, uparams=manager.flatten(theta))
 
     def save(self, path: Path | str) -> Path:
         """Write the filter state, the alert flags and the covariate history into the directory `path`."""
