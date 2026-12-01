@@ -46,5 +46,4 @@ path misses the tolerances at 15-20 regime visits per path); the **exit decision
 
 Exit code 0 on success, 4 (`NumericalError`) when one of these two checks fails, 2 for an unknown scenario name.
 Only non-finite or non-reproducible output fails the run: a finite fit whose estimates miss a tolerance still
-exits 0 (the rows say `no`); the tolerances are enforced by the recovery suites. The application
-`regimekit` keeps its own finance selftest.
+exits 0 (the rows say `no`); the tolerances are enforced by the recovery suites.

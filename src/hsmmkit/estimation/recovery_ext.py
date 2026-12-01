@@ -25,7 +25,6 @@ from typing import TYPE_CHECKING, Any
 
 import jax.numpy as jnp
 import numpy as np
-import pandas as pd
 
 from hsmmkit.config.schema import EstimationSection, parse_project_config
 from hsmmkit.data.batch import SequenceBatch
@@ -299,19 +298,19 @@ def _r7(seed: int, estimator: str, quick: bool) -> ExtReport:
 
 
 def _r9(seed: int, estimator: str, quick: bool) -> ExtReport:
-    from hsmmkit.data.contracts import ObservationSet
-    from hsmmkit.data.prepare import Preparer
+    from hsmmkit.data.contracts import lag_names, own_lag_columns
     from hsmmkit.engine.expanded_hmm import ExpandedHMMEngine
     from hsmmkit.estimation.objective import make_objective
     from hsmmkit.estimation.report import std_errors
-    from hsmmkit.model.build import build_model_spec, required_own_lags
+    from hsmmkit.model.build import build_model_spec
     from hsmmkit.statespace.builders import build_expanded
 
     tr = fx.R9_TRUTH
     frame = fx.simulate_r9(seed, 2000 if quick else 5000)
+    p = 2
     emission = {
         "family": "msar",
-        "ar": {"p": 2, "form": "mean_adjusted"},
+        "ar": {"p": p, "form": "mean_adjusted"},
         "params": {
             "mean": {"mode": "free", "init": [-0.3, 0.8], "constraint": "increasing"},
             "scale": {"mode": "free", "init": [1.0, 1.0]},
@@ -322,12 +321,14 @@ def _r9(seed: int, estimator: str, quick: bool) -> ExtReport:
         "params": {"rate": {"mode": "free", "init_mean_sojourn_steps": [12.0, 15.0]}},
     }
     cfg = parse_project_config(_raw(2, ["x"], emission, duration))
-    times = pd.bdate_range("2000-01-03", periods=len(frame)).to_numpy().astype("datetime64[ns]")
-    obs = ObservationSet(("x",), times, frame[["y"]].to_numpy(), "memory", "synthetic")
-    data = (
-        Preparer(cfg.data, own_lags=required_own_lags(cfg))
-        .fit(obs, [], train_end=times[-1])
-        .transform(obs, [])
+    y = frame[["y"]].to_numpy()
+    lags, ok = own_lag_columns(y, np.ones(y.shape, dtype=bool), p)  # the own lags are emission covariates
+    data = _dataset(y, np.ones(len(frame)))
+    data = dataclasses.replace(
+        data,
+        cov_emission=jnp.asarray(lags),
+        mask=jnp.asarray(np.broadcast_to(ok[:, None], y.shape)),
+        cov_names={"transition": (), "duration": (), "emission": lag_names(("y0",), p)},
     )
     spec = build_model_spec(cfg, data)
     est = EstimationSection.model_validate(
@@ -345,8 +346,8 @@ def _r9(seed: int, estimator: str, quick: bool) -> ExtReport:
         est_v = th[key].ravel()
         sd = np.asarray(se[key]).ravel() if se is not None else np.full(truth.shape, np.nan)
         for i, (t, e, s_) in enumerate(zip(truth, est_v, sd, strict=True)):
-            ok = bool(np.isfinite(s_) and abs(e - t) <= 2.0 * s_)
-            checks.append(ExtCheck(cat, f"{key}[{i}]", float(t), float(e), f"|err| <= 2 SE ({s_:.3g})", ok))
+            ok_i = bool(np.isfinite(s_) and abs(e - t) <= 2.0 * s_)
+            checks.append(ExtCheck(cat, f"{key}[{i}]", float(t), float(e), f"|err| <= 2 SE ({s_:.3g})", ok_i))
     soj = 1.0 / np.asarray(spec.duration.advance_prob_t(res.params, jnp.asarray(1.0), None))
     for i in range(2):
         checks.append(
