@@ -52,6 +52,8 @@ def pmf(
     """Sojourn-length pmf of every regime (or of `state`) from `fit.spec.duration.log_pmf`.
 
     `nominal_dt` is the clock-unit length of one step (1 under `steps`); the x axis is in clock units.
+    Both curves are per-step probabilities; only the x axis is scaled to clock units (`d * nominal_dt`).
+    `fit` carries no clock, so `nominal_dt` must be passed under a year clock.
     `d_max` truncates or extends the displayed support (default: the model's `d_max`).
     """
     p = np.exp(_log_pmf(fit, d_max, nominal_dt))

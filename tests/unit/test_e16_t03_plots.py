@@ -123,3 +123,22 @@ def test_e16_t03_import_hsmmkit_and_plot_do_not_import_matplotlib() -> None:
         "sys.exit(int(any(m.split('.')[0]=='matplotlib' for m in sys.modules)))"
     )
     assert subprocess.run([sys.executable, "-I", "-c", code], check=False).returncode == 0
+
+
+def test_e16_t03_batch_results_select_the_sequence_and_the_last_step_is_drawn() -> None:
+    """A list of posteriors (a batch) is indexed by `sequence=`; the last one-step segment is drawn."""
+    import dataclasses
+
+    p0, d0 = plot_cases.posterior(120)
+    p1, d1 = plot_cases.posterior(60)
+    last = dataclasses.replace(p1, segments=[*p1.segments[:-1], (59, 59, 1)])
+    ax = plot.regimes.segments([p0, last], sequence=1)
+    widths = [patch.get_width() for patch in ax.patches]
+    assert min(widths) > 0
+    plot.regimes.observations([p0, p1], [d0, d1], 0, ax=None, sequence=1)
+    ax2 = plot.regimes.probabilities([p0, p1], sequence=1)
+    assert ax2.get_xlim()[1] < 70  # the 60-step sequence, not the 120-step one
+    sampled, _ = plot_cases.posterior(with_samples=True)
+    only_samples = dataclasses.replace(sampled, boundary_prob=None)
+    strip = plot.regimes.segments(only_samples)  # the strip is built from `path_samples`
+    assert strip.collections

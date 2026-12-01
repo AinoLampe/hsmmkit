@@ -37,3 +37,20 @@ def state_colors(n: int, colors: Sequence[str] | None = None) -> list[str]:
     """`n` colours: `colors` (cycled) when given, else the fixed palette."""
     source = tuple(colors) if colors else PALETTE
     return [source[i % len(source)] for i in range(n)]
+
+
+def pick(result: Any, sequence: int = 0) -> Any:  # noqa: ANN401
+    """One result of a batch: `result[sequence]` for a list/tuple (what `decode` returns for a batch)."""
+    if isinstance(result, (list, tuple)):
+        return result[sequence]
+    return result
+
+
+def step_width(x: Any) -> float:  # noqa: ANN401
+    """The median spacing of `x` (1 for a single point), used to close the last bar or shaded run."""
+    import numpy as np
+
+    arr = (
+        np.asarray(x, dtype=float) if np.asarray(x).dtype.kind not in "Mm" else np.arange(len(x), dtype=float)
+    )
+    return float(np.median(np.diff(arr))) if arr.size > 1 else 1.0

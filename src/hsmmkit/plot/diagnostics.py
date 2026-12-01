@@ -6,7 +6,7 @@ from typing import Any
 
 import numpy as np
 
-from hsmmkit.plot._common import PALETTE, get_ax, pyplot
+from hsmmkit.plot._common import PALETTE, get_ax, pick, pyplot
 
 __all__ = ["panel", "pit", "qq", "restarts", "trace"]
 
@@ -18,13 +18,14 @@ def pit(
     data: Any | None = None,  # noqa: ANN401
     series: int = 0,
     bins: int = 20,
+    sequence: int = 0,
 ) -> Any:  # noqa: ANN401
     """PIT histogram with the 95 % uniform band.
 
     `fit_or_post` is a `ResidualResult` (its `u`), a `FitResult` together with `data=` (the residuals are
     computed), or an array of `u` values.
     """
-    u = _pit_values(fit_or_post, data, series)
+    u = _pit_values(pick(fit_or_post, sequence), pick(data, sequence), series)
     axes = get_ax(ax)
     axes.hist(u, bins=bins, range=(0.0, 1.0), density=True, color=PALETTE[0], alpha=0.8)
     n = max(u.size, 1)
@@ -56,8 +57,10 @@ def qq(
     ax: Any | None = None,  # noqa: ANN401
     *,
     series: int = 0,
+    sequence: int = 0,
 ) -> Any:  # noqa: ANN401
     """Normal QQ plot of pseudo-residuals (a `ResidualResult`, its `residuals` array or any 1-D sample)."""
+    residuals = pick(residuals, sequence)
     arr = np.asarray(residuals.residuals if hasattr(residuals, "residuals") else residuals, dtype=float)
     r = arr[:, series] if arr.ndim == 2 else arr
     r = np.sort(r[np.isfinite(r)])
@@ -135,7 +138,14 @@ def trace(fit: Any, ax: Any | None = None) -> Any:  # noqa: ANN401
     return axes
 
 
-def panel(fit: Any, post: Any, residuals: Any | None = None, *, data: Any | None = None) -> Any:  # noqa: ANN401
+def panel(
+    fit: Any,  # noqa: ANN401
+    post: Any,  # noqa: ANN401
+    residuals: Any | None = None,  # noqa: ANN401
+    *,
+    data: Any | None = None,  # noqa: ANN401
+    sequence: int = 0,
+) -> Any:  # noqa: ANN401
     """A 2x2 figure: regime probabilities, restarts, trace and QQ (PIT when no residuals are given).
 
     Returns the `Figure` (the documented exception to the `Axes` rule). `residuals` is a `ResidualResult`;
@@ -143,6 +153,7 @@ def panel(fit: Any, post: Any, residuals: Any | None = None, *, data: Any | None
     """
     from hsmmkit.plot.regimes import probabilities
 
+    post = pick(post, sequence)
     plt = pyplot()
     fig, axs = plt.subplots(2, 2, figsize=(10, 6.5))
     probabilities(post, ax=axs[0, 0])
@@ -160,6 +171,6 @@ def panel(fit: Any, post: Any, residuals: Any | None = None, *, data: Any | None
         axs[1, 1].set_xticks([])
         axs[1, 1].set_yticks([])
     else:
-        qq(res, ax=axs[1, 1])
+        qq(res, ax=axs[1, 1], sequence=sequence)
     fig.tight_layout()
     return fig

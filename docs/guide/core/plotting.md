@@ -35,7 +35,7 @@ plot.regimes.probabilities(post, ax=axes[1])
 fig.savefig("regimes.png")
 ```
 
-For a batch, decode one sequence at a time and pass that `PosteriorResult`.
+For a batch, pass the list of `PosteriorResult`s that `decode` returns and select one with `sequence=` (default: the first). Durations and hazards are per-step probabilities; only the x axis is in clock units, via `nominal_dt=` (the fit carries no clock).
 
 ## Image tests
 
