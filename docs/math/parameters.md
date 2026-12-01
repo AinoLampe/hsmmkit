@@ -15,7 +15,7 @@ $$
 | `real` | `u` | identity |
 | `positive` | `softplus(u)` (default) or `exp(u)` (`variant="exp"`) | |
 | `interval[lo, hi]` | `lo + (hi - lo) \cdot \text{sigmoid}(u)` | |
-| `simplex_ref` | `\text{softmax}(\text{concat}([0], u))` | reference category first; `u` has `n-1` free entries, returns `n` |
+| `simplex_ref` | `\text{softmax}(\text{concat}([0], u))` | reference category first; `u` has `n-1` free entries, gives `n` |
 | `nu_gt_2` | `2 + \text{softplus}(u)` | Student-t degrees of freedom |
 | `pmf` | same construction as `simplex_ref` | nonparametric duration pmf over `1..D_max` |
 | `increasing` | `\theta_0 = g(u_0)`, `\theta_i = \theta_{i-1} + \text{softplus}(u_i)` | ordering constraint; `g` is the inner bijector for the base domain (e.g. `positive` for `\sigma`) |
@@ -75,7 +75,7 @@ Regime labels are only identified up to permutation; three helpers guard against
   that override `model.emission.params`. `validate_lattice(cfg)` checks `model.n_states` against the product.
 - **Ordering.** `apply_ordering(specs, "emission.sigma")` sets `constraint: increasing` (single series only).
 - **Post-sorting.** `post_sort_states(theta, spec, by="emission.sigma")` relabels a fitted `\theta` so `by` is
-  ascending and returns `(theta_sorted, perm)` with `perm[new] = old`. Emission and duration blocks are
+  ascending and gives `(theta_sorted, perm)` with `perm[new] = old`. Emission and duration blocks are
   gathered along the state axis (pair-conditioned duration rates by the `(previous, current)` pair);
   transition blocks along memory-tuple rows and target columns. Transition logits (`a`, `b`) are defined
   relative to a reference target (the smallest `j \ne i`), which relabelling changes, so they are re-derived

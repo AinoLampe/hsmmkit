@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+CASE_STUDY = "docs/guide/extending/case_study.md"
 FORBIDDEN = ("regimekit", "yfinance", "fredapi", "pandas_datareader")
 
 
@@ -54,6 +55,8 @@ def test_e10_t08_no_regimekit_strings_in_sources_and_guides() -> None:
     for base in (ROOT / "src", ROOT / "docs" / "guide"):
         for p in base.rglob("*"):
             if p.suffix not in {".py", ".md", ".yaml", ".yml", ".toml", ".j2"} or not p.is_file():
+                continue
+            if p.relative_to(ROOT).as_posix() == CASE_STUDY:  # E17-T01: the one page about the application
                 continue
             for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
                 if (

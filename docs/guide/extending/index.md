@@ -4,12 +4,14 @@ Every named component is registered in `hsmmkit.plugins.REGISTRY` under a *kind*
 
 | Kind | Components today |
 |---|---|
-| `emission` | `gbm`, `student_t`, `product` |
+| `emission` | `gaussian`, `student_t`, `poisson`, `bernoulli`, `categorical`, `msar`, `mixture`, `product` |
 | `duration` | `geometric`, `negbin`, `poisson`, `gamma`, `weibull`, `lognormal`, `nonparametric` |
 | `metric` | the metrics of `hsmmkit.evaluation.metrics` |
-| `init` | `rolling_kmeans` (alias `rollvol_kmeans`), `lattice_jitter`, `random` |
+| `init` | `rolling_kmeans`, `lattice_jitter`, `random`, `labels` |
 | `covariate_forecaster` | `freeze`, `scenario`, `bootstrap`, `ar` |
-| `source`, `clock`, `transform`, `preset` | empty until later tickets fill them |
+| `source` | `numpy`, `pandas`, `csv`, `parquet`, `xarray` |
+| `clock` | `steps`, `calendar` |
+| `transform`, `preset`, `splitter`, `estimator`, `ppc_statistic` | `identity`/`diff`, the core presets, `sequence_kfold`/`walk_forward`, `map`/`em`/`gem`/`vb`/`mcmc`, `acf_abs`/`sojourn_mean`/`kurtosis` |
 
 Register a component with the decorator; the name is the one used in the configuration file:
 
@@ -32,3 +34,11 @@ needed. Extensions register components; they do not patch core objects.
 The core configuration (`hsmmkit.config.schema.ProjectConfig`, schema version 1) has no application vocabulary.
 Applications extend the core schema
 by subclassing its sections and registering migrations per `SCHEMA_ID` (ADR-0016).
+
+## In this section
+
+[Emission families](families.md) and the contract suites; [plug-ins](plugins.md) (entry points, scaffold, CI);
+[sources](sources.md), [clocks](clocks.md), [metrics](metrics.md), [presets](presets.md);
+[stability and deprecation policy](stability.md); the [case study](case_study.md) of the finance application.
+
+<!-- Implements: FR-G05, FR-G06 -->

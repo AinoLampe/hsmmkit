@@ -1,5 +1,7 @@
 # Data sources
 
+<!-- Implements: FR-G04 -->
+
 A *source* turns a file or an in-memory object into observations, without any domain knowledge. The core ships
 five sources, registered under the kind `source`: `numpy`, `pandas`, `csv`, `parquet` and `xarray`. Applications register
 more (the finance application registers `provider`, which fetches prices from market-data providers).

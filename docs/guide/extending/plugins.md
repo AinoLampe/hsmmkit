@@ -1,5 +1,7 @@
 # Plug-in packages
 
+<!-- Implements: FR-PL01, FR-PL02, FR-PL03, FR-EM08 -->
+
 An installed package contributes components through **entry points**; `hsmmkit` itself is not modified
 (ADR-0017). `emission`, `duration`, `metric`, `source`, `clock`, `transform`, `init`, `preset`, `splitter`,
 `estimator` and `ppc_statistic` components can come from plug-ins.

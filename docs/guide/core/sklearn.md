@@ -1,5 +1,7 @@
 # scikit-learn interface: `hsmmkit.interop.sklearn.HSMM`
 
+<!-- Implements: FR-IO01 -->
+
 ```bash
 pip install 'hsmmkit[sklearn]'
 ```

@@ -1,5 +1,7 @@
 # Plotting
 
+<!-- Implements: FR-VZ01, FR-VZ02 -->
+
 `hsmmkit.plot` (extra `plot`: `pip install 'hsmmkit[plot]'`) holds small, side-effect-free matplotlib helpers
 for the result types. Importing `hsmmkit` or `hsmmkit.plot` never imports matplotlib; the first call does.
 

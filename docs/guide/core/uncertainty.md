@@ -1,5 +1,7 @@
 # Uncertainty: parametric bootstrap
 
+<!-- Implements: FR-EV05 -->
+
 Hessian standard errors and the χ² likelihood-ratio test rely on large-sample approximations that are poor for
 hidden-semi-Markov models: few regime visits, parameters near a boundary, and a different number of regimes
 under the null (Hansen 1992). The parametric bootstrap replaces them by simulation.

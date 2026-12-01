@@ -1,7 +1,7 @@
 # Validation of the core: recovery scenarios and `hsmmkit selftest`
 
 The estimators are validated by **parameter recovery**: simulate from known parameters, fit, and compare under the
-tolerances of the specification. Part I scenarios `R1`-`R6` (Gaussian with GBM options, covariates, order 2,
+tolerances of the specification. Part I scenarios `R1`-`R6` (`dt`-scaled Gaussian, covariates, order 2,
 explicit gamma, fixed drift: see [Validation](../validation.md)) are joined by the extended scenarios `R7`-`R11`
 of `hsmmkit.estimation.recovery_ext`. The generators are deterministic per seed and live in
 `hsmmkit.presets.fixtures` (`simulate_r7` ... `simulate_r11`, truth in `R7_TRUTH` ...), so presets and tutorials
@@ -31,7 +31,7 @@ CPU). Design notes:
 ## `hsmmkit selftest`
 
 ```bash
-hsmmkit selftest                       # reduced R1 (Gaussian with GBM options, T = 2000) + reduced R7 (10 x 200)
+hsmmkit selftest                       # reduced R1 (`dt`-scaled Gaussian, T = 2000) + reduced R7 (10 x 200)
 hsmmkit selftest --scenario R9 --scenario R11 --seeds 3
 hsmmkit selftest --full                # R1-R11 at the quick sizes
 ```

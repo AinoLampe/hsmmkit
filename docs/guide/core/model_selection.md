@@ -1,5 +1,7 @@
 # Model selection: `compare --grid`
 
+<!-- Implements: FR-EV03, FR-EV04 -->
+
 `hsmmkit compare CONFIG --grid` fits the configured model on every cell of `evaluation.grid` and tabulates
 information criteria, cross-validated scores, occupancy and run health, so that the number of regimes, the
 emission and duration families and the estimator can be chosen from one table.

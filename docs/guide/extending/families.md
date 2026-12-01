@@ -1,5 +1,7 @@
 # Emission families and the family contract
 
+<!-- Implements: FR-EM07, FR-EM08 -->
+
 An emission family implements the `EmissionFamily` protocol (`hsmmkit.model.emission.base`). The required
 methods are `param_specs`, `log_prob`, `sample`, `init_carry` and `step_carry`. The optional estimation hooks
 are implemented only when the family has them; the `BaseEmission` mixin supplies the `None`-returning

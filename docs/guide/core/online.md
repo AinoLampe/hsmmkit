@@ -1,5 +1,7 @@
 # Online filtering
 
+<!-- Implements: FR-ON01, FR-ON02, FR-ON03, FR-ON04, FR-ON05, NFR-15 -->
+
 `hsmmkit.online.ExpandedOnlineFilter` (alias `OnlineFilter`) updates the filtered regime probabilities one
 observation at a time, with the arithmetic of the offline forward pass.
 

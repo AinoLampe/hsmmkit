@@ -1,5 +1,7 @@
 # Presets and feature gates
 
+<!-- Implements: FR-G06 -->
+
 ## Presets
 
 A *preset* is a validated YAML configuration plus a generator for the synthetic data it refers to. Presets are

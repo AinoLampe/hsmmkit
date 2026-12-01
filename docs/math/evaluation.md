@@ -1,13 +1,13 @@
 # Evaluation
 
 Walk-forward evaluation compares realized outcomes against forecast distributions fold by fold. For an origin
-`o` and horizon `h` the realized outcome is the cumulative log-return
+`o` and horizon `h` the realized outcome is the cumulative value of the observation
 
 $$
 Y_h = \sum_{k=1}^{h} y_{o+k},
 $$
 
-scored against the forecast samples `X_1..X_n` of the cumulative return at step `h`.
+scored against the forecast samples `X_1..X_n` of the cumulative value at step `h`.
 
 ## Scores
 
@@ -43,26 +43,10 @@ so the filtered state at origin `o` is the same whether or not later rows exist 
 statistics come from the fold's training window only, so no fold sees the future through preprocessing. See the
 [backtesting guide](../guide/backtesting.md) for the exact index arithmetic.
 
-## Strategy accounting
-
-A position decided at origin `o` from the filtered regime probabilities is held over the next step. In the
-log-return approximation the strategy return is
-
-$$
-r_t = \mathrm{pos}_{t-1}^{\top} y_t - c \cdot 10^{-4} \sum_m |\mathrm{pos}_{t-1,m} - \mathrm{pos}_{t-2,m}|,
-$$
-
-with `c` = `cost_bps`. The annualized Sharpe ratio is `\overline{r}/\operatorname{sd}(r) \cdot \sqrt{1/\overline{\Delta}}`;
-the maximum drawdown is the largest peak-to-trough fall of the equity curve `\exp(\sum r)` as a fraction of the
-peak. Strategies built on the *smoothed* posterior would look ahead; the backtest therefore falls back to the
-filtered probabilities and warns.
-
 ## Symbols and code names
 
 | Math | Code |
 |---|---|
-| `Y_h` | cumulative realized return, built in `evaluation.backtest` |
+| `Y_h` | cumulative realized value over the horizon, built in `evaluation.backtest` |
 | log score, CRPS, PIT | metrics `log_score`, `crps`, `pit_coverage` in `evaluation.metrics.predictive` |
-| `c` | `evaluation.strategy.cost_bps` |
-| positions, `r_t` | `BacktestResult.strategy` columns `position`, `return`, `equity`, `turnover` |
 | folds | `evaluation.backtest.schedule_folds`, `BacktestResult.folds` |

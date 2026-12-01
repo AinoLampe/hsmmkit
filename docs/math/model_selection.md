@@ -1,5 +1,7 @@
 # Model selection and diagnostics
 
+<!-- Implements: FR-EV03, FR-EV04, FR-EV05, FR-EV06 -->
+
 ## Information criteria
 
 With `\ell` the maximized log-likelihood, `p` the number of free entries of `u` and `T` the number of observed
@@ -35,6 +37,30 @@ snapshot.
 Hessian standard errors (`estimation.std_errors`, in `u`, mapped to `\theta` by the delta method) are separate
 from the diagnostics; where the Hessian is not positive definite no standard errors are reported.
 
+## Selection tools (E14)
+
+**Splitters.** `sequence_kfold` holds out whole sequences (grouped K-fold over the sequence ids), `walk_forward`
+re-uses the expanding-window schedule; both yield `(train, test)` index sets behind one `Splitter` interface, and
+the cross-validated log score of a fold is the held-out log-likelihood `\log p(y_{test} \mid \hat\theta_{train})`.
+
+**Grid.** `evaluation.grid` evaluates the cross product of `n_states`, `r`, emission and duration families and
+estimators; cells are ranked by BIC, ties by the cross-validated score.
+
+**Parametric bootstrap.** For a fit `\hat\theta` draw `R` datasets `y^{(r)} \sim p(\cdot \mid \hat\theta)`, refit each,
+and report the sample standard deviation of the refitted parameters. For nested models `M_0 \subset M_1` the
+likelihood-ratio statistic `\Lambda = 2(\ell_1 - \ell_0)` is compared with its bootstrap distribution under `M_0`:
+`p = (1 + \#\{\Lambda^{(r)} \ge \Lambda\}) / (R + 1)`. The usual `\chi^2` limit does not hold for mixture-like
+models (a regime that disappears is on the boundary of the parameter space), which is why the p-value is simulated.
+
+**Pseudo-residuals.** With the one-step predictive distribution `F_t(y) = \sum_i P(z_t = i \mid y_{1:t-1}) F_{t,i}(y)`
+the residuals `r_t = \Phi^{-1}(F_t(y_t))` are standard normal under a correct model; discrete data use the
+mid-distribution value `\tfrac12(F_t(y_t) + F_t(y_t - 1))`, and a full-covariance Gaussian uses the Rosenblatt
+transform. Shapiro-Wilk and Ljung-Box tests summarize them.
+
+**Posterior predictive checks.** A statistic `T(y)` (`acf_abs`, `sojourn_mean`, `kurtosis`, or a registered one) is
+compared with its distribution over datasets simulated from the fit; the p-value is the share of replicates at
+least as extreme.
+
 ## Symbols and code names
 
 | Math | Code |
@@ -44,3 +70,7 @@ from the diagnostics; where the Hessian is not positive definite no standard err
 | `\gamma` | smoothed expanded posterior `(T, S)` (`Posterior`) |
 | AIC, BIC, ICL | `engine.criteria.information_criteria`; exposed as `PosteriorResult.aic`, `.bic`, `.icl` (`inference.results`) |
 | diagnostics | `hsmmkit.estimation.report.diagnose` |
+| splitters | `selection.splitters`, registry kind `splitter` |
+| grid | `selection.grid.run_grid`, `Project.compare_grid` |
+| bootstrap | `selection.bootstrap.bootstrap_se`, `bootstrap_lrt` |
+| residuals, PPC | `selection.pseudo_residuals.pseudo_residuals`, `selection.ppc.ppc` |
