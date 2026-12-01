@@ -1094,6 +1094,13 @@ class Project:
     # --- selftest ----------------------------------------------------------------------------------
 
     @staticmethod
-    def selftest(*, seed: int = 0, full: bool = False, device: str = "cpu") -> SelftestResult:
+    def selftest(
+        *,
+        seed: int = 0,
+        seeds: int = 1,
+        scenarios: Sequence[str] | None = None,
+        full: bool = False,
+        device: str = "cpu",
+    ) -> SelftestResult:
         """The `hsmmkit selftest` run (see `estimation.selftest`)."""
-        return run_selftest(seed=seed, full=full, device=device)
+        return run_selftest(seed=seed, seeds=seeds, scenarios=scenarios, full=full, device=device)

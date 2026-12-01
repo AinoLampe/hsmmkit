@@ -1,4 +1,4 @@
-"""E14-T06 (`-m slow`, nightly): extended recovery scenarios R7-R11, five seeds each, >= 4 pass per category."""
+"""E14-T06 (`-m slow`, nightly): extended recovery scenarios R7-R11, five seeds, >= 4 pass per category."""
 
 from __future__ import annotations
 

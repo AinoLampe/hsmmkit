@@ -9,9 +9,9 @@ holds in at least 4 of 5 seeds (`run_ext_suite`).
 | id | data | model | estimators |
 |---|---|---|---|
 | R7 | `M = 3`, 50 x `T = 300` | full-covariance Gaussian, 3 regimes, NB `r = 2` | MAP, EM |
-| R8 | counts, daily calendar `dt` (regular: see `fixtures.simulate_r8`) | Poisson, 2 regimes, gamma durations (explicit) | GEM |
+| R8 | counts, daily calendar `dt` | Poisson, 2 regimes, gamma durations (explicit) | GEM |
 | R9 | `M = 1`, `T = 5000` | MS-AR(2), mean-adjusted (Hamilton) | MAP |
-| R10 | `M = 2`, 40 sessions, 30 % labels | left-to-right 4 regimes, per-state durations (explicit) | GEM, `init: labels` |
+| R10 | `M = 2`, 60 sessions, 30 % labels | left-to-right, per-state durations | GEM, `init: labels` |
 | R11 | `M = 1`, `T = 5000` | Gaussian diagonal, 4 configured / 3 true regimes | VB (exactly one pruned) |
 """
 
@@ -99,6 +99,8 @@ class ExtScenario:
     title: str
     estimators: tuple[str, ...]
     run: Callable[[int, str, bool], ExtReport]
+    seeds: tuple[int, ...] = SEEDS
+    """The five seeds (R9 uses 100-104, the seeds E11-T05 fixed after its calibration run)."""
 
 
 @dataclass(frozen=True)
@@ -135,8 +137,12 @@ class ExtSuite:
 
 
 def _raw(
-    n: int, series: list[str], emission: dict[str, Any], duration: dict[str, Any], **model: Any
-) -> dict[str, Any]:  # noqa: ANN401
+    n: int,
+    series: list[str],
+    emission: dict[str, Any],
+    duration: dict[str, Any],
+    **model: Any,  # noqa: ANN401
+) -> dict[str, Any]:
     """A minimal configuration: `n` regimes, the emission and duration sections, extra `model` keys."""
     return {
         "schema_version": 1,
@@ -414,7 +420,7 @@ def _r8(seed: int, estimator: str, quick: bool) -> ExtReport:
         },
     }
     _, spec = _spec(
-        _raw(2, ["y"], emission, duration, engine="explicit", d_max=120, clock="calendar"),
+        _raw(2, ["y"], emission, duration, engine="explicit", d_max=fx.R8_D_MAX, clock="calendar"),
         1,
         "calendar",
         nominal,
@@ -484,7 +490,7 @@ def _r10(seed: int, estimator: str, quick: bool) -> ExtReport:
         ]
     }
     topology = {"matrix": [[0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1], [0, 0, 0, 0]]}
-    raw = _raw(4, ["y0", "y1"], emission, duration, engine="explicit", d_max=60, topology=topology)
+    raw = _raw(4, ["y0", "y1"], emission, duration, engine="explicit", d_max=fx.R10_D_MAX, topology=topology)
     raw["model"]["initial_state"] = "free"
     _, spec = _spec(raw, 2)
     est = EstimationSection.model_validate(
@@ -518,7 +524,9 @@ def _r10(seed: int, estimator: str, quick: bool) -> ExtReport:
 EXT_SCENARIOS: dict[str, ExtScenario] = {
     "R7": ExtScenario("R7", "full-covariance Gaussian, batch 50 x 300, NB r = 2", ("map", "em"), _r7),
     "R8": ExtScenario("R8", "Poisson, gamma durations, daily calendar grid", ("gem",), _r8),
-    "R9": ExtScenario("R9", "MS-AR(2), Hamilton mean-adjusted", ("map",), _r9),
+    "R9": ExtScenario(
+        "R9", "MS-AR(2), Hamilton mean-adjusted", ("map",), _r9, seeds=(100, 101, 102, 103, 104)
+    ),
     "R10": ExtScenario("R10", "left-to-right 4 regimes, per-state durations, 30 % labels", ("gem",), _r10),
     "R11": ExtScenario("R11", "VB, 4 configured / 3 true regimes, one pruned", ("vb",), _r11),
 }
@@ -540,8 +548,9 @@ def run_ext(scenario: str, seed: int, estimator: str | None = None, *, quick: bo
 
 
 def run_ext_suite(
-    scenario: str, estimator: str | None = None, seeds: Sequence[int] = SEEDS, *, quick: bool = False
+    scenario: str, estimator: str | None = None, seeds: Sequence[int] | None = None, *, quick: bool = False
 ) -> ExtSuite:
     """`run_ext` over `seeds`; the suite passes when every gating category holds in >= 4 of 5 seeds."""
     est = estimator or EXT_SCENARIOS[scenario].estimators[0]
-    return ExtSuite(scenario, est, tuple(run_ext(scenario, s, est, quick=quick) for s in seeds))
+    chosen = EXT_SCENARIOS[scenario].seeds if seeds is None else seeds
+    return ExtSuite(scenario, est, tuple(run_ext(scenario, s, est, quick=quick) for s in chosen))

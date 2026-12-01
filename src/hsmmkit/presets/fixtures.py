@@ -10,8 +10,10 @@ import pandas as pd
 
 __all__ = [
     "R7_TRUTH",
+    "R8_D_MAX",
     "R8_TRUTH",
     "R9_TRUTH",
+    "R10_D_MAX",
     "R10_TRUTH",
     "R11_TRUTH",
     "segmentation_gaussian_ltr",
@@ -95,6 +97,8 @@ R8_TRUTH: dict[str, Any] = {
     "scale_steps": np.array([4.0, 6.0]),
     "dt_days": np.array([1.0]),  # a regular daily grid: the explicit engine assumes one (E4-T06a)
 }
+R8_D_MAX = 120
+"""The duration support of the R8 model."""
 R9_TRUTH: dict[str, Any] = {
     "mean": np.array([-0.5, 1.0]),
     "phi": np.array([0.35, -0.2]),
@@ -109,6 +113,8 @@ R10_TRUTH: dict[str, Any] = {
     "geometric_mean": 12.0,
     "label_fraction": 0.3,
 }
+R10_D_MAX = 90
+"""The duration support of the R10 model: generated segments are at most this long."""
 R11_TRUTH: dict[str, Any] = {"mean": np.array([-2.0, 0.0, 2.0]), "sd": 0.5, "sojourn": 40.0}
 
 
@@ -167,7 +173,7 @@ def simulate_r7(seed: int, n_seq: int = 50, t_len: int = 300) -> pd.DataFrame:
 def simulate_r8(seed: int, t_len: int = 8000) -> pd.DataFrame:
     """R8: Poisson counts, 2 regimes with gamma durations, daily calendar grid (`dt` in years).
 
-    `R8_TRUTH["dt_days"]` lists the gaps (in days) drawn per step. The explicit engine assumes a regular grid and
+    and ignores an irregular `dt` (see `docs/guide/core/validation.md`); the recovery scenario uses `[1.0]`.
     ignores an irregular `dt` (see `docs/guide/core/validation.md`), so the recovery scenario uses `[1.0]`.
     """
     rng = np.random.default_rng(seed)
@@ -175,7 +181,10 @@ def simulate_r8(seed: int, t_len: int = 8000) -> pd.DataFrame:
     jump = np.array([[0.0, 1.0], [1.0, 0.0]])
 
     def draw(state: int, g: np.random.Generator) -> int:
-        return max(1, int(np.ceil(g.gamma(tr["shape"][state], tr["scale_steps"][state]))))
+        d = R8_D_MAX + 1
+        while d > R8_D_MAX:  # redraw a segment the model's `d_max` could not hold
+            d = max(1, int(np.ceil(g.gamma(tr["shape"][state], tr["scale_steps"][state]))))
+        return d
 
     z = _jump_path(rng, t_len, jump, draw)
     gap_days = rng.choice(tr["dt_days"], size=t_len)
@@ -214,10 +223,12 @@ def simulate_r10(seed: int, n_seq: int = 60) -> pd.DataFrame:
         horizon = int(rng.integers(80, 161))
         regimes: list[int] = []
         for k in range(3):
-            if k == 2:
-                d = int(rng.geometric(1.0 / tr["geometric_mean"]))
-            else:
-                d = max(1, int(np.ceil(rng.gamma(tr["shape"][k], tr["scale"][k]))))
+            d = R10_D_MAX + 1
+            while d > R10_D_MAX:  # redraw a segment the model's `d_max` could not hold
+                if k == 2:
+                    d = int(rng.geometric(1.0 / tr["geometric_mean"]))
+                else:
+                    d = max(1, int(np.ceil(rng.gamma(tr["shape"][k], tr["scale"][k]))))
             regimes.extend([k] * d)
         regimes.extend([3] * horizon)
         z = np.asarray(regimes[:horizon])
