@@ -20,9 +20,14 @@ runner = CliRunner()
 
 
 def test_e10_t10_core_presets_are_registered() -> None:
-    """The two core presets are listed with their provenance in the registry kind `preset`."""
+    """The core presets (four since E16-T05) are listed in the registry kind `preset`."""
     names = [p.name for p in list_presets()]
-    assert names == ["core/segmentation_gaussian_ltr", "core/two_regime_gaussian"]
+    assert names == [
+        "core/counts_poisson_hazard",
+        "core/msar2_hamilton",
+        "core/segmentation_gaussian_ltr",
+        "core/two_regime_gaussian",
+    ]
     with pytest.raises(ConfigError, match="registered: core/"):
         get_preset("core/nope")
 
