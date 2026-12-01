@@ -111,3 +111,17 @@ jobs:
       - name: Fail the job when the downstream suite failed
         if: steps.suite.outcome == 'failure'
         run: exit 1
+
+  tutorials:
+    runs-on: ubuntu-latest
+    env:
+      JAX_PLATFORMS: cpu
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --all-groups
+      - name: Run the tutorials (each asserts its key numbers)
+        run: uv run nox -s tutorials

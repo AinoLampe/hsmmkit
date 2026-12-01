@@ -16,8 +16,10 @@ hsmmkit validate-config work/segmentation_gaussian_ltr.yaml
 |---|---|
 | `core/segmentation_gaussian_ltr` | The reference configuration of the specification (Appendix H): 50 labelled sessions of 3-dimensional Gaussian windows, left-to-right 4-regime structure, explicit durations per state, GEM, online alerts, sequence cross-validation. |
 | `core/two_regime_gaussian` | The two-regime sanity example (calm / turbulent) in Gaussian form on a daily `calendar` grid. |
+| `core/counts_poisson_hazard` | Reliability counts: 30 units, normal / degraded / absorbing failed state, Poisson event counts with exposure on a `calendar` clock, gamma sojourns, explicit engine, topology matrix, MAP. |
+| `core/msar2_hamilton` | Two-regime mean-adjusted Markov-switching AR(2) with Hamilton-type magnitudes, geometric sojourns, one series of 1000 steps on the `steps` clock. |
 
-`core/counts_poisson_hazard` and `core/msar2_hamilton` follow with E16-T05.
+The two tutorials (`docs/tutorials/`) start from `core/segmentation_gaussian_ltr` and `core/counts_poisson_hazard`.
 
 ## Feature gates
 
