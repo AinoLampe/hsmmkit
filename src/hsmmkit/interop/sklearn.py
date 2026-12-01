@@ -147,8 +147,6 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
         self.covariate_use = covariate_use
         self.random_state = random_state
         self.config_overrides = dict(config_overrides)
-        for key, value in config_overrides.items():
-            setattr(self, key, value)
 
     # -- parameters -----------------------------------------------------------------------------
 
@@ -165,8 +163,7 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
             if key in own:
                 setattr(self, key, value)
             else:
-                self.config_overrides[key] = value
-                setattr(self, key, value)
+                self.config_overrides = {**self.config_overrides, key: value}
         return self
 
     # -- configuration --------------------------------------------------------------------------
@@ -316,19 +313,33 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
     def fit(
         self,
         X: Any,
-        lengths: Sequence[int] | None = None,
         y: Any = None,
-        sample_weight: Any = None,
+        *,
+        lengths: Sequence[int] | None = None,
+        **fit_params: Any,
     ) -> HSMM:
         """Fit on `X (sum T_b, M)`; `lengths` splits the sequences; `y` (int, `-1` unknown) labels regimes.
 
+        `lengths` is keyword-only (scikit-learn passes `y` as the second positional argument; `hmmlearn`'s
+        `fit(X, lengths)` becomes `fit(X, lengths=lengths)`).
+
         Raises:
             ValueError: `sample_weight` is given (unsupported), `y` has the wrong length or out-of-range
-                labels,
-                `lengths` do not sum to the rows of `X`.
+                labels (or looks like `lengths`), `lengths` do not sum to the rows of `X`.
         """
-        if sample_weight is not None:
+        if fit_params.get("sample_weight") is not None:
             raise ValueError("sample_weight is not supported by HSMM")
+        if set(fit_params) - {"sample_weight"}:
+            raise TypeError(
+                f"fit() got unexpected keyword arguments {sorted(set(fit_params) - {'sample_weight'})}"
+            )
+        if y is not None:
+            arr_y = np.asarray(y)
+            n_rows = np.asarray(X).shape[0] if hasattr(X, "__len__") else 0
+            if arr_y.ndim == 1 and arr_y.shape[0] != n_rows and int(arr_y.sum()) == n_rows:
+                raise ValueError(
+                    "the second argument of fit is `y` (labels); pass the sequence lengths as `lengths=`"
+                )
         obs, cov, sizes = self._check(X, reset=True, lengths=lengths)
         labels = self._labels(y, obs.shape[0])
         raw = self._raw(obs, 0 if cov is None else cov.shape[1])
@@ -404,8 +415,8 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
         rows = [np.asarray(p.filtered if filtered else p.smoothed) for p in self._decoded(X, lengths)]
         return np.concatenate(rows, axis=0)
 
-    def score(self, X: Any, lengths: Sequence[int] | None = None, y: Any = None) -> float:
-        """Total log-likelihood of the sequences."""
+    def score(self, X: Any, y: Any = None, *, lengths: Sequence[int] | None = None) -> float:
+        """Total log-likelihood of the sequences (`y` is ignored; `lengths` is keyword-only)."""
         return float(sum(p.loglik for p in self._decoded(X, lengths)))
 
     def score_samples(self, X: Any, lengths: Sequence[int] | None = None) -> np.ndarray:
