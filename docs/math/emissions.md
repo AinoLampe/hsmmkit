@@ -81,12 +81,12 @@ value of another series masks the observations that need it. Correlated emission
 
 | Math | Code |
 |---|---|
-| `\mu_i, \sigma_i` | `emission.mu`, `emission.sigma` (GBM) |
+| `\mu_i, \sigma_i` | `emission.mean`, `emission.scale` (Gaussian; `emission.chol` with a full covariance) |
 | `\gamma_i, \delta_i` | `emission.gamma`, `emission.delta` (drift and log-volatility covariate coefficients) |
 | `m_i, s_i, \nu_i` | `emission.m`, `emission.s`, `emission.nu` (Student-t) |
 | `\Delta_t` | `PreparedDataset.dt` |
 | `z^e_t` | `PreparedDataset.cov_emission` |
-| families | `GBMFamily`, `StudentTFamily` (`EMISSION_FAMILIES` registry in `model/build.py`) |
+| families | `GaussianFamily`, `StudentTFamily`, `PoissonFamily`, ... (registry kind `emission`; applications register aliases such as a `dt`-scaled Gaussian) |
 | `o_{t,m}` | `PreparedDataset.mask` (`ProductEmission.log_prob_masked`) |
 
 ## Gaussian with a full covariance

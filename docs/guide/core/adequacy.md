@@ -55,7 +55,7 @@ chk.table  # statistic, element, observed, rep_mean, rep_lower, rep_upper, p
 MCMC fit draws its parameters from the posterior for each replicate), a statistic `T(y)` is evaluated on the
 data and on every replicate, and `p = 2 min(P(T_rep ≥ T_obs), P(T_rep ≤ T_obs))`. Defaults:
 
-* `acf_abs`: autocorrelation of `|y|` at lags 1–20 (volatility clustering, regime persistence in the scale);
+* `acf_abs`: autocorrelation of `|y|` at lags 1–20 (clustering of large values, regime persistence in the scale);
 * `sojourn_mean`: mean decoded segment length per regime (the replicates are decoded with the **fitted**
   parameters);
 * `kurtosis`: excess kurtosis (tails the emission cannot produce).

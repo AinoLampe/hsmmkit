@@ -17,7 +17,7 @@ model:
 ```
 
 **Per-state families.** `model.duration.per_state` gives each regime its own family (for example geometric for one
-and gamma for another; the explicit engine supports any mix, the expanded engine mixes phase families only).
+and gamma for another); it requires `model.engine: explicit` and allows any mix of registered duration families.
 
 **Duration-dependent jumps.** `model.duration.duration_dependent_jumps: true` lets the jump probabilities
 `pi_ij(d)` depend on the length `d` of the segment being left (explicit engine only).

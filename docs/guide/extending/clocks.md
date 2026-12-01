@@ -17,7 +17,6 @@ may add, for example, a clock for business-day data. A clock has
 Branching on a clock *name* is allowed only inside `hsmmkit.utils.clock`, `hsmmkit.data.calendar` and the registry;
 everything else asks the clock. Prove the contract with `hsmmkit.testing.clock_contract.check_clock(name)`,
 parametrized over `REGISTRY.names("clock")`. Parameters are always expressed per clock unit: a clock
-that defines a year of `252 H` bars (`H` bars per day) and one that defines `365.25` days are both just values of
-`days_per_year`.
+that defines a year of `B` bars and one that defines `365.25` days are both just values of `days_per_year`.
 
 See [math: clocks](../../math/clocks.md) and ADR-0015.

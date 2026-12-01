@@ -6,7 +6,7 @@ Expectation-maximization on the expanded chain (EM, with phase pooling) and gene
 
 ## EM cross-check (`estimation/em.py`, E5-T06)
 
-For the covariate-free GBM model with geometric or negative-binomial durations, `em_fit` runs Baum-Welch as an
+For the covariate-free `dt`-scaled Gaussian model with an Itô-corrected mean and geometric or negative-binomial durations, `em_fit` runs Baum-Welch as an
 independent check on MAP (it ignores priors, so compare with `use_priors: false`). With smoothed weights
 $w_{t,i}$ and expected transition counts $\Xi = \sum_t \xi_t$:
 
@@ -46,12 +46,10 @@ the log-likelihood stays monotone. `FitResult.diagnostics["em"]` names `closed-f
 `estimation.em.warm_start_from: map` runs EM from the best MAP start instead of the configured restarts (parity suite).
 With `use_priors`, ECM blocks maximize `Q + log p + log|J|` in unconstrained space while closed-form blocks use the
 Dirichlet pseudo-counts on the jump rows only (emission priors are ignored there); `bounded` closed-form results are
-clipped, which is exact for separable `Q` only. The inner optimizer is `jax.scipy.optimize` BFGS (the ticket says
-L-BFGS; logged as a deviation). Parity of EM with MAP:
+clipped, which is exact for separable `Q` only. The inner optimizer is `jax.scipy.optimize` BFGS (not L-BFGS). Parity of EM with MAP:
 `docs/generated/estimator_parity.md`.
 
-`FitResult(estimator="em")` has the same
-fields as a MAP result and `restarts` gains `loglik_trace`.
+`FitResult(estimator="em")` has the same fields as a MAP result and `restarts` gains `loglik_trace`.
 
 ## GEM (`estimation.method: gem`, explicit engine)
 
@@ -69,8 +67,7 @@ minorizer `p_d = (c_d + p0_d sum_{d' <= d} w_{d'} / S0(d')) / (nu + lambda d)`, 
 `sum p = 1` by bisection; it is iterated to `||dp||_1 < 1e-12` (at most 200 steps) and never decreases `Q`
 (without censoring it is `p ~ eta`). A segment that is both first and last is counted as a plain survival term
 (an approximation, negligible for `T >> D_max`). Left-censoring needs `initial_state: free`: otherwise the engine sets
-the first-segment law to the stationary occupancy of the jump matrix, which the M-steps do not model (a review probe
-showed non-monotone log-likelihoods). Geometric durations ignore the truncation at `d_max` (warning above 1e-6
+the first-segment law to the stationary occupancy of the jump matrix, which the M-steps do not model (the log-likelihood is then not monotone). Geometric durations ignore the truncation at `d_max` (warning above 1e-6
 mass beyond it); absorbing regimes keep their pmf row. All other duration families (gamma, Weibull, lognormal, Poisson, negative binomial) and every member of a
 per-state mix are updated by weighted maximum likelihood: the expected objective `Q_member` (complete, censored
 and residual first segments on the member's rows of the counts, `+ log p + log|J|` under priors) is minimized over

@@ -1,6 +1,6 @@
 # Online inference
 
-<!-- Implements: FR-ON01, FR-ON02, FR-ON03, FR-ON04, FR-ON05, NFR-15 -->
+<!-- Implements: FR-ON01, FR-ON02, FR-ON03, FR-ON04, FR-ON05, NFR-14, NFR-15 -->
 
 ## Filtering
 

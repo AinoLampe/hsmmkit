@@ -36,7 +36,7 @@ Free parameters without covariates (`p_e`, `p_d` per-state emission and duration
 | Durations (`pair`) | | `N(N-1)p_d` |
 | Emissions | `N p_e` | `N p_e` |
 
-Example, `N = 4`, GBM (`p_e = 2`), negative binomial (`p_d = 1`): order 1 has `8 + 4 + 8 = 20` free parameters,
+Example, `N = 4`, a Gaussian emission with two parameters per regime (`p_e = 2`), negative binomial (`p_d = 1`): order 1 has `8 + 4 + 8 = 20` free parameters,
 order 2 has `24 + 4 + 8 = 36`. A transition covariate adds `N(N-2)` (order 1) or `N(N-1)(N-2)` (order 2)
 coefficients, a duration covariate `N`, an emission covariate `2N`. Order 2 needs several times more data than
 order 1 for the same precision (the recovery suite runs it at 2.5 times the default sample, see the

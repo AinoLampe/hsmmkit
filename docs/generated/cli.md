@@ -14,8 +14,6 @@ Exit codes: 0 ok, 1 unexpected, 2 configuration, 3 data or constraint, 4 numeric
 | `--device` | option | `None` | cpu\|gpu\|auto (overrides estimation.device) |
 | `--seed` | option | `None` | Overrides project.seed. |
 | `--log-level` | option | `None` | Overrides project.log_level. |
-| `--install-completion` | option | `None` | Install completion for the current shell. |
-| `--show-completion` | option | `None` | Show completion for the current shell, to copy it or customize the installation. |
 
 ## Commands
 

@@ -17,6 +17,8 @@ from hsmmkit.cli.app import app
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / "docs" / "generated" / "cli.md"
 
+_SKIP = {"help", "install_completion", "show_completion"}  # depend on the Typer version
+
 INTRO = """# Command line reference (generated)
 
 Generated from the Typer application by `scripts/gen_cli_reference.py`; do not edit. Run
@@ -44,7 +46,7 @@ def _section(path: str, command: Any, depth: int) -> list[str]:  # noqa: ANN401
     help_text = (command.help or "").strip()
     if help_text:
         lines += [help_text.split("\n\n")[0].replace("\n", " "), ""]
-    params = [p for p in command.params if p.name != "help"]
+    params = [p for p in command.params if p.name not in _SKIP]
     if params:
         lines += ["| Name | Kind | Default | Help |", "|---|---|---|---|", *map(_param_row, params), ""]
     if hasattr(command, "commands"):
@@ -58,7 +60,7 @@ def render() -> str:
     root = typer.main.get_command(app)
     lines = [INTRO.rstrip(), ""]
     lines += ["## Global options", ""]
-    params = [p for p in root.params if p.name != "help"]
+    params = [p for p in root.params if p.name not in _SKIP]
     lines += ["| Name | Kind | Default | Help |", "|---|---|---|---|", *map(_param_row, params), ""]
     lines += ["## Commands", ""]
     for name in sorted(root.commands):

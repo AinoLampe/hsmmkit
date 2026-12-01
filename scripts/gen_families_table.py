@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Any
 
 import hsmmkit  # noqa: F401  (imports the components so that they register)
 from hsmmkit.model.emission.base import BaseEmission
@@ -26,6 +27,11 @@ numerical M-steps (ECM) or by MAP; without a conjugate prior it is not available
 """
 
 
+    """The core entries of `kind`: the page must not depend on the plug-ins installed where it is made."""
+    """The core entries of `kind`: the page must not depend on the plug-ins installed where it is generated."""
+    return [e for e in REGISTRY.entries(kind) if e.provenance == "hsmmkit.core"]  # type: ignore[arg-type]
+
+
 def _yes(flag: bool) -> str:
     return "yes" if flag else "-"
 
@@ -35,7 +41,7 @@ def _emission_rows() -> list[str]:
         "| Name | Class | Support | M-step | Conjugate prior | Scales with `dt` | Provenance |",
         "|---|---|---|---|---|---|---|",
     ]
-    for entry in REGISTRY.entries("emission"):
+    for entry in _core("emission"):
         cls = entry.obj
         m_step = _yes(getattr(cls, "m_step", BaseEmission.m_step) is not BaseEmission.m_step)
         conj = _yes(
@@ -62,7 +68,7 @@ def _duration_rows() -> list[str]:
         "| Name | Class | Representation | Explicit engine | Provenance |",
         "|---|---|---|---|---|",
     ]
-    for entry in REGISTRY.entries("duration"):
+    for entry in _core("duration"):
         cls = entry.obj
         representation = getattr(cls, "representation", "explicit")
         supports = getattr(cls, "supports_explicit", True)

@@ -1,6 +1,6 @@
 # Stability and deprecation policy
 
-<!-- Implements: NFR-14 -->
+<!-- Implements: NFR-07, NFR-14 -->
 
 From 0.3.0 the following follow semantic versioning: the module `hsmmkit.testing` (the contract suites, their case
 dataclasses, `CHECKS` and pytest hooks), the protocols of emission and duration families, metrics, sources and
