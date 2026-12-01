@@ -39,6 +39,10 @@ def predictive_regime_probs(
     posterior: Posterior, theta: Params, spec: ModelSpec, space: StateSpace, data: PreparedDataset
 ) -> Array:
     """`(T, N)`: `P(regime_t = i | y_{1:t-1})`, the one-step-ahead predictive regime distribution."""
+    if posterior.engine == "explicit":
+        from hsmmkit.engine.explicit_duration import predictive_regime_probs as explicit_predictive
+
+        return explicit_predictive(posterior, theta, spec, data)
     t_len = data.observations.shape[0]
     log_rho = initial_log_rho(spec, space, theta, data.nominal_dt)
     pred_0 = jax.nn.softmax(log_rho)

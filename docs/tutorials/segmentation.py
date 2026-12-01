@@ -1,7 +1,7 @@
 # %% [markdown]
 # # Segmentation of labelled sessions
 #
-# A core `hsmmkit` workflow without any finance concept: 50 sessions of 3-dimensional sensor windows, a
+# A core `hsmmkit` workflow without any finance concept: sensor sessions of 3-dimensional sensor windows, a
 # left-to-right model with four regimes (per-state duration laws, full-covariance Gaussians), partially
 # labelled data, GEM estimation, posterior boundary uncertainty (FFBS), segmentation metrics,
 # sequence cross-validation and an online stream with alerts.
@@ -38,27 +38,34 @@ os.chdir(work)  # the preset's data path is relative
 # file it refers to. `activity` holds the labels that are known (about 40 %, the rest is NaN); `regime` is the
 # complete truth, kept for evaluation only.
 
+# %% [markdown]
+# To keep the tutorial to a few minutes on a CPU, it uses the first 24 sessions cropped to 250 steps (the
+# preset's `model.d_max` is lowered to 250 accordingly; an absorbing regime needs `d_max >= T` for its posterior).
+
 # %%
 write_preset("core/segmentation_gaussian_ltr", work, seed=0)
-frame = pd.read_parquet(work / "data" / "sensor_windows.parquet")
+data_path = work / "data" / "sensor_windows.parquet"
+frame = pd.read_parquet(data_path)
+frame = frame[frame["session_id"] < 24].groupby("session_id").head(250).reset_index(drop=True)
+frame.to_parquet(data_path, index=False)
 print(frame.groupby("session_id").size().describe()[["count", "min", "max"]].to_dict())
 print("labelled share:", round(float(frame["activity"].notna().mean()), 2))
 
 # %% [markdown]
 # ## 2. Fit with GEM and labels
 #
-# The last 10 sessions are held out. The fit uses the 40 others; their labelled steps constrain the posterior
+# The last 4 sessions are held out. The fit uses the 20 others; their labelled steps constrain the posterior
 # (`data.labels`), the initial values come from the labels (`estimation.init: labels`).
 
 # %%
 project = Project.from_yaml(
     work / "segmentation_gaussian_ltr.yaml",
-    {"estimation.restarts": 1, "estimation.max_iter": 30, "evaluation.cv.folds": 3},
+    {"estimation.restarts": 1, "estimation.max_iter": 15, "evaluation.cv.folds": 3, "model.d_max": 250},
     out_dir=work / "out",
 )
 batch = project.load_batch()
-train = SequenceBatch(batch.sequences[:40], batch.bucket_edges, batch.ids[:40])
-held_out = SequenceBatch(batch.sequences[40:], batch.bucket_edges, batch.ids[40:])
+train = SequenceBatch(batch.sequences[:20], batch.bucket_edges, batch.ids[:20])
+held_out = SequenceBatch(batch.sequences[20:], batch.bucket_edges, batch.ids[20:])
 fit = project.fit(train)
 print("estimator:", fit.estimator, "| converged:", fit.converged, "| loglik:", round(fit.loglik, 1))
 
@@ -135,7 +142,7 @@ raw["model"]["duration"] = {
     "r": [2, 2, 2, 2],
     "params": {"rate": {"mode": "free", "init_mean_sojourn_steps": [35.0, 50.0, 15.0, 40.0]}},
 }
-raw["estimation"] = {"method": "map", "restarts": 1, "max_iter": 40, "init": ["labels"], "device": "cpu"}
+raw["estimation"] = {"method": "map", "restarts": 1, "max_iter": 30, "init": ["labels"], "device": "cpu"}
 raw["data"]["sequences"]["bucket_edges"] = list(raw["data"]["sequences"]["bucket_edges"])
 raw["evaluation"].pop("cv", None)
 raw["evaluation"]["metrics"] = ["bic"]
