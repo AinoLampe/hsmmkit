@@ -29,7 +29,7 @@ data:
 model:
   n_states: 4
   engine: explicit
-  d_max: 300
+  d_max: 400
   topology: left_to_right
   left_censored: true
   initial_state: free

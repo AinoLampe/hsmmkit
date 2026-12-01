@@ -105,6 +105,7 @@ convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 "src/hsmmkit/cli/*.py" = ["B008"]  # typer's Option()/Argument() defaults require call-in-default
+"docs/tutorials/*.py" = ["D100", "E501", "E402", "PT018"]  # percent-format scripts: prose lines, imports mid-script
 
 [tool.pytest.ini_options]
 pythonpath = ["."]  # `examples/` (tutorial helpers) is imported by tests

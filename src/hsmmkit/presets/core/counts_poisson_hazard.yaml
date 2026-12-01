@@ -25,7 +25,7 @@ data:
 model:
   n_states: 3
   engine: explicit
-  d_max: 120
+  d_max: 150   # >= the 150 observed days: the explicit posterior of an absorbing regime needs d_max >= T
   topology:
     matrix: [[0, 1, 1], [0, 0, 1], [0, 0, 0]]   # normal -> degraded | failed, degraded -> failed, failed absorbs
   initial_state: free

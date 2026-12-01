@@ -49,6 +49,11 @@ forecast:
 
 evaluation:
   metrics: [log_score, bic, icl]
+  backtest:
+    scheme: expanding
+    initial_train_steps: 700
+    refit_every_steps: 100
+    horizons: [1]
 
 output:
   write: [posterior, forecast, report]

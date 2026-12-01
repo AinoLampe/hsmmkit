@@ -89,3 +89,11 @@ def bench(session: nox.Session) -> None:
     """Benchmark suite."""
     env = dict(os.environ, HSMMKIT_TYPECHECK="1", JAX_PLATFORMS="cpu")
     session.run("uv", "run", "pytest", "-m", "benchmark", env=env, external=True)
+
+
+@nox.session
+def tutorials(session: nox.Session) -> None:
+    """Execute the tutorials of `docs/tutorials/` (they assert their own key numbers; `MPLBACKEND=Agg`)."""
+    env = {"JAX_PLATFORMS": "cpu", "MPLBACKEND": "Agg", "HSMMKIT_TYPECHECK": "0"}
+    for script in ("segmentation", "counts"):
+        session.run("python", f"docs/tutorials/{script}.py", env=env)

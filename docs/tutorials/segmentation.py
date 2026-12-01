@@ -70,12 +70,10 @@ print("estimator:", fit.estimator, "| converged:", fit.converged, "| loglik:", r
 # the Viterbi path with the true regimes: boundary F1 within 5 steps, covering and the adjusted Rand index.
 
 # %%
-from hsmmkit.inference.decode import decode  # noqa: E402
+from hsmmkit.inference.decode import decode
 
 posts = decode(fit, held_out, samples=200, seed=0)
-truth = {
-    sid: frame.loc[frame["session_id"] == int(sid), "regime"].to_numpy() for sid in held_out.ids
-}
+truth = {sid: frame.loc[frame["session_id"] == int(sid), "regime"].to_numpy() for sid in held_out.ids}
 scores: dict[str, list[float]] = {"boundary_f1": [], "covering": [], "ari": []}
 for sid, post in zip(held_out.ids, posts, strict=True):
     for name in scores:
