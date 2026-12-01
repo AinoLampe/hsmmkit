@@ -336,14 +336,13 @@ class HSMM(BaseEstimator):  # type: ignore[misc]
             raise TypeError(
                 f"fit() got unexpected keyword arguments {sorted(set(fit_params) - {'sample_weight'})}"
             )
+        obs, cov, sizes = self._check(X, reset=True, lengths=lengths)
         if y is not None:
             arr_y = np.asarray(y)
-            n_rows = np.asarray(X).shape[0] if hasattr(X, "__len__") else 0
-            if arr_y.ndim == 1 and arr_y.shape[0] != n_rows and int(arr_y.sum()) == n_rows:
+            if arr_y.ndim == 1 and arr_y.shape[0] != obs.shape[0] and int(arr_y.sum()) == obs.shape[0]:
                 raise ValueError(
                     "the second argument of fit is `y` (labels); pass the sequence lengths as `lengths=`"
                 )
-        obs, cov, sizes = self._check(X, reset=True, lengths=lengths)
         labels = self._labels(y, obs.shape[0])
         raw = self._raw(obs, 0 if cov is None else cov.shape[1])
         if labels is not None:
