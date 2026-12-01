@@ -87,3 +87,62 @@ jobs:
           else
             uv run --no-sync pytest -m "(${{ matrix.extra }} or not (plot or sklearn or bayes or xarray)) and not slow and not live and not benchmark and not gpu" tests/unit tests/integration -q -n 2
           fi
+
+  plugin:
+    runs-on: ubuntu-latest
+    env:
+      JAX_PLATFORMS: cpu
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Build hsmmkit and the example plug-in
+        run: |
+          uv build --wheel --out-dir dist/
+          uv build --wheel --out-dir dist/ examples/plugins/hsmmkit-vonmises
+      - name: Install both into a fresh environment (plus pytest and the contract suites' test dependencies)
+        run: |
+          uv venv /tmp/plugin-venv
+          uv pip install --python /tmp/plugin-venv/bin/python dist/*.whl pytest scipy
+      - name: Discovery and the contract suite of the plug-in
+        run: |
+          /tmp/plugin-venv/bin/hsmmkit plugins list --kind emission | grep vonmises
+          /tmp/plugin-venv/bin/python -m pytest --pyargs hsmmkit_vonmises -q -p no:cacheprovider
+      - name: A configuration with the plug-in family runs fit and decode
+        run: |
+          /tmp/plugin-venv/bin/python - <<'PY'
+          import subprocess, sys, pathlib, tempfile
+          import numpy as np, pandas as pd
+          from ruamel.yaml import YAML
+          tmp = pathlib.Path(tempfile.mkdtemp())
+          rng = np.random.default_rng(0)
+          state, rows = 0, []
+          for _ in range(400):
+              rows.append(rng.vonmises((-1.0, 1.2)[state], (4.0, 6.0)[state]))
+              if rng.random() < 1 / 40:
+                  state = 1 - state
+          times = pd.bdate_range("2020-01-01", periods=len(rows))
+          pd.DataFrame({"t": times.strftime("%Y-%m-%d"), "x": rows}).to_csv(tmp / "data.csv", index=False)
+          raw = {
+              "schema_version": 1,
+              "project": {"name": "vm_demo", "seed": 3, "output_dir": str(tmp / "runs")},
+              "data": {"source": {"kind": "csv", "path": str(tmp / "data.csv"), "observation_columns": ["x"], "time_column": "t"}, "clock": "steps"},
+              "model": {
+                  "n_states": 2, "initial_state": "uniform",
+                  "emission": {"family": "vonmises", "params": {"mean": {"mode": "free", "init": [-0.8, 0.8]}, "kappa": {"mode": "free", "init": [3.0, 3.0]}}},
+                  "duration": {"family": "geometric", "params": {"rate": {"mode": "free", "init_mean_sojourn_steps": [30.0, 30.0]}}},
+                  "transition": {"mode": "jump", "order": 1},
+              },
+              "estimation": {"method": "map", "restarts": 1, "max_iter": 80, "init": ["rolling_kmeans"], "device": "cpu"},
+              "forecast": {"horizon": 1, "n_sim": 20, "quantiles": [0.1, 0.5, 0.9]},
+              "evaluation": {"metrics": ["bic"], "backtest": {"scheme": "expanding", "initial_train_steps": 200, "refit_every_steps": 100, "horizons": [1], "embargo_steps": 0}},
+              "output": {"write": ["posterior"]},
+          }
+          cfg = tmp / "config.yaml"
+          with cfg.open("w") as fh:
+              YAML(typ="safe").dump(raw, fh)
+          out = tmp / "out"
+          for args in (["fit", str(cfg)], ["decode", str(cfg), "--model", str(out / "vm_demo.hsmm")]):
+              subprocess.run(["/tmp/plugin-venv/bin/hsmmkit", "--out", str(out), *args], check=True)
+          PY

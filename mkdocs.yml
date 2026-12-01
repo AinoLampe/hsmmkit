@@ -73,6 +73,7 @@ nav:
       - Extending:
           - Overview: guide/extending/index.md
           - Emission families: guide/extending/families.md
+          - Plug-ins: guide/extending/plugins.md
       - Deprecations: guide/deprecations.md
       - Troubleshooting: guide/troubleshooting.md
   - Math:
@@ -121,6 +122,7 @@ nav:
       - "0014 Two-repository split": adr/0014-two-repo-split.md
       - "0015 Clock registry": adr/0015-clock-registry.md
       - "0016 Config extension": adr/0016-config-extension.md
+      - "0017 Entry-point plug-ins": adr/0017-entry-points.md
       - "0018 Estimators as peers": adr/0018-estimator-peers.md
       - "0019 Supervision masks": adr/0019-supervision-masks.md
       - "0020 Vendored Hungarian": adr/0020-hungarian.md

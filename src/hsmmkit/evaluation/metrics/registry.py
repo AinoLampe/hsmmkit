@@ -80,7 +80,7 @@ def register(metric: Metric, *, replace: bool = False, provenance: str = CORE_PR
         ConfigError: the name is already taken and `replace` is false.
     """
     _load_builtin()  # so a custom metric can never be shadowed by (or clash with) a lazily loaded builtin
-    if REGISTRY.has("metric", metric.name) and not replace:
+    if REGISTRY.is_registered("metric", metric.name) and not replace:
         raise ConfigError(f"metric {metric.name!r} is already registered", path="evaluation.metrics")
     REGISTRY.register("metric", metric.name, metric, provenance=provenance, replace=True)
     return metric

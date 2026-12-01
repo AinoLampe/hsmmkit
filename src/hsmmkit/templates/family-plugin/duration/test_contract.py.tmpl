@@ -1,0 +1,14 @@
+"""The {{name}} duration family passes the `hsmmkit.testing` duration contract."""
+
+from __future__ import annotations
+
+from hsmmkit.testing import duration_contract
+from hsmmkit.testing.duration_contract import (  # noqa: F401
+    DurationCase,
+    pytest_generate_tests,
+    test_duration_contract,
+)
+
+from {{pkg}} import {{Class}}
+
+duration_contract.register_case(DurationCase(name="{{name}}", factory={{Class}}))

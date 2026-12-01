@@ -153,6 +153,34 @@ def _selftest_lines(result: SelftestResult) -> list[str]:
     return lines
 
 
+def _plugin_lines(kind: str | None) -> list[str]:
+    """Rows `kind  name  distribution  version  status` of the registered components."""
+    from importlib import metadata
+
+    from hsmmkit.evaluation.metrics.registry import _load_builtin
+    from hsmmkit.plugins import KINDS, REGISTRY
+
+    if kind is not None and kind not in KINDS:
+        raise ConfigError(f"unknown registry kind {kind!r}; kinds: {', '.join(KINDS)}", path="--kind")
+    _load_builtin()
+    core_version = metadata.version("hsmmkit")
+    rows: list[tuple[str, str, str, str, str]] = []
+    for k in KINDS:
+        if kind not in (None, k):
+            continue
+        infos = {i.name: i for i in REGISTRY.plugin_infos(k, load=True)}
+        for entry in REGISTRY.entries(k):  # type: ignore[arg-type]
+            if entry.name not in infos:
+                rows.append((k, entry.name, entry.provenance, core_version, "core"))
+        for info in infos.values():
+            rows.append((k, info.name, info.distribution, info.version, info.status))
+    widths = [max(len(r[i]) for r in rows) if rows else 0 for i in range(4)]
+    return [
+        f"{r[0]:<{widths[0]}}  {r[1]:<{widths[1]}}  {r[2]:<{widths[2]}}  {r[3]:<{widths[3]}}  {r[4]}"
+        for r in rows
+    ]
+
+
 def _import_config_class(dotted: str) -> type[ProjectConfig]:
     """The `ProjectConfig` subclass at `module.Class`.
 
@@ -423,6 +451,34 @@ def build_app(
                 bad = [f"{r.scenario} (seed {r.seed})" for r in result.runs if not r.passed]
                 detail = "; ".join(failing) if failing else "non-reproducible fit"
                 raise NumericalError(f"selftest failed for {', '.join(bad)} ({detail})")
+
+    plugins_app = typer.Typer(
+        help="Components contributed by installed plug-in packages.", no_args_is_help=True
+    )
+    app.add_typer(plugins_app, name="plugins")
+
+    @plugins_app.command("list")
+    def plugins_list_cmd(
+        kind: str | None = typer.Option(None, "--kind", help="Only this registry kind (e.g. emission)."),
+    ) -> None:
+        """List components: name, kind, distribution, version and load status (plug-ins are imported)."""
+        with exit_on_error():
+            for line in _plugin_lines(kind):
+                typer.echo(line)
+
+    @app.command("new-family")
+    def new_family_cmd(
+        name: str,
+        kind: str = typer.Option("emission", "--kind", help="emission or duration."),
+        directory: Path = typer.Option(Path(), "--dir", help="Parent directory of the new package."),
+    ) -> None:
+        """Generate an installable plug-in package `hsmmkit-NAME` whose contract tests pass out of the box."""
+        with exit_on_error():
+            from hsmmkit.scaffold import new_family
+
+            target = new_family(name, kind=kind, directory=directory)
+            typer.echo(f"wrote {target}")
+            typer.echo(f"next: cd {target} && pip install -e . && pytest")
 
     from hsmmkit.cli.stream import add_stream_command
 

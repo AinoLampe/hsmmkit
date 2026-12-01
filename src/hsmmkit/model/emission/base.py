@@ -80,6 +80,11 @@ class BaseEmission:
     the hooks and checking for `None` (never by family name).
     """
 
+    def sufficient_stats(self, y: Array, dt: Array, gamma: Array, z: Array | None = None) -> object | None:
+        """Not available."""
+        del y, dt, gamma, z
+        return None
+
     def m_step(self, stats: object) -> Params | None:
         """Not available."""
         del stats

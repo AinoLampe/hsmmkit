@@ -1,0 +1,95 @@
+"""The {{name}} emission family (placeholder: independent Gaussians per regime -- replace it)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Literal
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+from hsmmkit.model.emission.base import BaseEmission
+from hsmmkit.model.params.spec import ParamSpec
+from hsmmkit.utils.errors import ConfigError
+
+
+def _spec(name: str, cfg: Any, n_states: int, n_series: int, domain: str, default: float) -> ParamSpec:  # noqa: ANN401
+    """A `(N, M)` spec from a `ParamCfg` (`values` for fixed, `init` for free; scalars or per-state lists)."""
+
+    def grid(raw: Any) -> np.ndarray | None:  # noqa: ANN401
+        if raw is None:
+            return None
+        arr = np.asarray(raw, dtype=np.float64)
+        arr = np.full(n_states, float(arr)) if arr.ndim == 0 else arr
+        if arr.shape != (n_states,):
+            raise ConfigError(f"expected {n_states} per-state values, got shape {arr.shape}", path=name)
+        return np.tile(arr[:, None], (1, n_series))
+
+    init = grid(cfg.init)
+    if init is None and cfg.mode != "fixed":
+        init = np.full((n_states, n_series), default)
+    return ParamSpec(
+        name=name,
+        shape=(n_states, n_series),
+        domain=domain,  # type: ignore[arg-type]
+        mode=cfg.mode,
+        value=grid(cfg.values),
+        init=init,
+        bounds=cfg.bounds,
+    )
+
+
+@dataclass(frozen=True)
+class {{Class}}(BaseEmission):
+    """TODO: describe the density. Placeholder: `y ~ Normal(mean_i, scale_i)` per regime `i` and series."""
+
+    name: str = "{{name}}"
+    native_time: Literal["continuous", "discrete"] = "discrete"
+    support: Literal["real", "count", "binary", "categorical"] = "real"  # TODO: the observation support
+    scale_by_dt: bool = False  # TODO: True when location/scale scale with the step length
+
+    @classmethod
+    def from_config(
+        cls, cfg: Any, n_states: int, n_series: int, cov_names: tuple[str, ...]  # noqa: ANN401
+    ) -> tuple[{{Class}}, tuple[ParamSpec, ...]]:
+        """Build from `model.emission` (TODO: your parameter names; this one reads `mean` and `scale`)."""
+        del cov_names
+        for key in ("mean", "scale"):
+            if key not in cfg.params:
+                raise ConfigError(f"{{name}} requires params.{key}", path=f"model.emission.params.{key}")
+        specs = (
+            _spec("emission.mean", cfg.params["mean"], n_states, n_series, "real", 0.0),
+            _spec("emission.scale", cfg.params["scale"], n_states, n_series, "positive", 1.0),
+        )
+        return cls(), specs
+
+    def param_specs(self, n_states: int, n_series: int, cov_names: tuple[str, ...]) -> tuple[ParamSpec, ...]:
+        """Default specs (TODO: your parameters)."""
+        del cov_names
+        shape = (n_states, n_series)
+        return (
+            ParamSpec("emission.mean", shape, "real", "free", init=np.zeros(shape)),
+            ParamSpec("emission.scale", shape, "positive", "free", init=np.ones(shape)),
+        )
+
+    def log_prob(self, y: Any, dt: Any, theta: dict[str, Any], z: Any) -> Any:  # noqa: ANN401
+        """`(T, N)` log-density of `y (T, M)` under every regime (TODO: your density)."""
+        del dt, z
+        mean, scale = theta["emission.mean"][None], theta["emission.scale"][None]  # (1, N, M)
+        per_series = jax.scipy.stats.norm.logpdf(y[:, None, :], mean, scale)
+        return jnp.sum(per_series, axis=-1)
+
+    def sample(self, key: Any, regime: Any, dt: Any, theta: dict[str, Any], z: Any) -> Any:  # noqa: ANN401
+        """One observation `(M,)` of `regime` (TODO: your sampler)."""
+        del dt, z
+        mean, scale = theta["emission.mean"][regime], theta["emission.scale"][regime]
+        return mean + scale * jax.random.normal(key, mean.shape)
+
+    def init_carry(self) -> object:
+        """No in-scan memory."""
+        return None
+
+    def step_carry(self, carry: object, y_t: Any, theta: dict[str, Any]) -> object:  # noqa: ANN401
+        """No in-scan memory."""
+        del y_t, theta
+        return carry
