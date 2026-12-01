@@ -661,10 +661,30 @@ class AlertCfg(_Base):
         return self
 
 
+class OnlineEmCfg(_Base):
+    """`online.em:` — online parameter updates by the Cappe-Moulines recursion (E15-T05, ADR-0026).
+
+    `kappa` is the step-size exponent (`g_t = t^-kappa`); `burn_in` the observations before the first update
+    (`None`: `max(500, 25 n_free)`); `components` the parts of the model that are re-estimated (the others,
+    and components without a closed-form M-step, keep the fitted values).
+    """
+
+    enabled: bool = False
+    kappa: float = Field(default=0.7, gt=0.5, le=1.0)
+    burn_in: int | None = Field(default=None, ge=1)
+    update_every: int = Field(default=1, ge=1)
+    components: list[Literal["emission", "duration", "transition"]] = Field(
+        default_factory=lambda: cast(
+            "list[Literal['emission', 'duration', 'transition']]", ["emission", "duration", "transition"]
+        )
+    )
+
+
 class OnlineCfg(_Base):
     """`online:` — streaming filter, fixed-lag smoothing and alerts (E15 on)."""
 
     lag: int = Field(default=0, ge=0)
+    em: OnlineEmCfg | None = None
     alerts: list[AlertCfg] = Field(default_factory=list)
     checkpoint_every: int = Field(default=1000, ge=1)
     """Rows between state checkpoints of `hsmmkit stream --state`."""

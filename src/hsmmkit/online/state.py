@@ -29,7 +29,8 @@ if TYPE_CHECKING:
 
 STATE_ARRAYS = "state.safetensors"
 STATE_META = "state.json"
-STATE_VERSION = 1
+STATE_VERSION = 2
+"""Version 2 adds the optional online-EM arrays (`em.*`); version-1 states load without them."""
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,7 @@ class OnlineState:
         buffer: the fixed-lag smoothing `RingBuffer` (E15-T02); `None` without a lag.
         spec_hash: `spec_hash(fit)` of the fit the state belongs to.
         alerts: `(n_rules,)` bool active flags of the alert rules (E15-T03), or `None` without rules.
+        em: the online-EM state (`online.em`: current parameters and running statistics), or `None`.
     """
 
     log_alpha: Array
@@ -56,6 +58,7 @@ class OnlineState:
     buffer: Any
     spec_hash: str
     alerts: Any = None
+    em: Any = None
 
     @property
     def step(self) -> int:
@@ -64,16 +67,16 @@ class OnlineState:
 
 
 def _flatten(state: OnlineState) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
-    return (state.log_alpha, state.log_norm, state.t, state.carry, state.buffer, state.alerts), (
+    return (state.log_alpha, state.log_norm, state.t, state.carry, state.buffer, state.alerts, state.em), (
         state.last_time,
         state.spec_hash,
     )
 
 
 def _unflatten(aux: tuple[Any, ...], children: tuple[Any, ...]) -> OnlineState:
-    log_alpha, log_norm, t, carry, buffer, alerts = children
+    log_alpha, log_norm, t, carry, buffer, alerts, em = children
     last_time, spec_hash_ = aux
-    return OnlineState(log_alpha, log_norm, t, carry, last_time, buffer, spec_hash_, alerts)
+    return OnlineState(log_alpha, log_norm, t, carry, last_time, buffer, spec_hash_, alerts, em)
 
 
 jax.tree_util.register_pytree_node(OnlineState, _flatten, _unflatten)
@@ -145,6 +148,21 @@ def _load_buffer(arrays: dict[str, np.ndarray], lag: int | None) -> RingBuffer |
         raise PersistenceError(f"the state is missing the buffer array {exc}", path=STATE_ARRAYS) from exc
 
 
+def _load_em(arrays: dict[str, np.ndarray], fit: FitResult) -> Any:  # noqa: ANN401
+    from hsmmkit.online.em import EMState
+
+    try:
+        theta = {name: jnp.asarray(arrays[f"em.theta.{name}"]) for name in fit.params}
+        return EMState(
+            theta=theta,
+            rho=jnp.asarray(arrays["em.rho"]),
+            n_updates=jnp.asarray(arrays["em.n_updates"], dtype=jnp.int64),
+            nominal_dt=jnp.asarray(arrays["em.nominal_dt"]),
+        )
+    except KeyError as exc:
+        raise PersistenceError(f"the state is missing the online-EM array {exc}", path=STATE_ARRAYS) from exc
+
+
 def save_state(state: OnlineState, path: Path | str) -> Path:
     """Write `state.safetensors` and `state.json` into the directory `path` (created if needed)."""
     if state.carry is not None:
@@ -162,6 +180,12 @@ def save_state(state: OnlineState, path: Path | str) -> Path:
     if state.buffer is not None:
         for name in _BUFFER_FIELDS:
             arrays[f"buffer.{name}"] = np.array(getattr(state.buffer, name), order="C")
+    if state.em is not None:
+        arrays["em.rho"] = np.array(state.em.rho, order="C")
+        arrays["em.n_updates"] = np.array(state.em.n_updates, order="C")
+        arrays["em.nominal_dt"] = np.array(state.em.nominal_dt, order="C")
+        for name, value in state.em.theta.items():
+            arrays[f"em.theta.{name}"] = np.array(value, dtype=np.float64, order="C")
     save_file(arrays, str(out / STATE_ARRAYS))
     meta = {
         "state_version": STATE_VERSION,
@@ -170,6 +194,7 @@ def save_state(state: OnlineState, path: Path | str) -> Path:
         "spec_hash": state.spec_hash,
         "n_alerts": None if state.alerts is None else int(np.asarray(state.alerts).shape[0]),
         "buffer_lag": None if state.buffer is None else state.buffer.lag,
+        "online_em": state.em is not None,
         "library_version": __version__,
     }
     (out / STATE_META).write_text(json.dumps(meta, indent=2), encoding="utf-8")
@@ -189,6 +214,12 @@ def load_state(path: Path | str, fit: FitResult) -> OnlineState:
         arrays = load_file(str(src / STATE_ARRAYS))
     except (OSError, ValueError, KeyError) as exc:
         raise PersistenceError(f"cannot read the online state in {src}: {exc}", path=str(src)) from exc
+    version = int(meta.get("state_version", 1))
+    if version > STATE_VERSION:
+        raise PersistenceError(
+            f"the state has format version {version}; this version reads up to {STATE_VERSION}",
+            path=str(src / STATE_META),
+        )
     expected = spec_hash(fit)
     if meta.get("spec_hash") != expected:
         raise PersistenceError(
@@ -205,4 +236,5 @@ def load_state(path: Path | str, fit: FitResult) -> OnlineState:
         buffer=_load_buffer(arrays, meta.get("buffer_lag")),
         alerts=None if meta.get("n_alerts") is None else np.asarray(arrays["alerts"], dtype=bool),
         spec_hash=expected,
+        em=_load_em(arrays, fit) if meta.get("online_em") else None,
     )
