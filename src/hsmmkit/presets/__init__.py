@@ -53,6 +53,16 @@ def _register_core() -> None:
             "Two-regime Gaussian sanity example on a daily calendar grid (Part I Appendix E, Gaussian form).",
             fixtures.two_regime_gaussian,
         ),
+        (
+            "counts_poisson_hazard",
+            "Reliability counts: normal / degraded / absorbing failed state, Poisson counts, gamma sojourns.",
+            fixtures.counts_poisson_hazard,
+        ),
+        (
+            "msar2_hamilton",
+            "Two-regime mean-adjusted MS-AR(2) with Hamilton-type magnitudes, 1000 steps.",
+            fixtures.msar2_hamilton,
+        ),
     )
     for short, description, fixture in core:
         name = f"core/{short}"

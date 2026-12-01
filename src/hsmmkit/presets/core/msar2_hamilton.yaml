@@ -1,0 +1,54 @@
+# Two-regime mean-adjusted Markov-switching AR(2) (Hamilton 1989 magnitudes: a long expansion regime with a
+# positive mean and a short contraction regime with a negative one), geometric sojourns, one series of 1000 steps.
+schema_version: 1
+project:
+  name: msar2_hamilton
+  seed: 7
+  output_dir: runs/msar2_hamilton
+  log_level: INFO
+
+data:
+  source:
+    kind: csv
+    path: data/msar2_series.csv
+    observation_columns: [y]
+    time_column: null
+  clock: steps
+  preparation:
+    missing_observations: mask
+
+model:
+  n_states: 2
+  engine: expanded
+  initial_state: uniform
+  emission:
+    family: msar
+    ar: {p: 2, form: mean_adjusted}
+    params:
+      mean:  {mode: free, init: [-0.3, 0.8], constraint: increasing}
+      scale: {mode: free, init: [1.0, 1.0]}
+  duration:
+    family: geometric
+    params:
+      rate: {mode: free, init_mean_sojourn_steps: [12.0, 15.0]}
+  transition:
+    mode: jump
+    order: 1
+
+estimation:
+  method: map
+  restarts: 3
+  max_iter: 300
+  init: [rolling_kmeans]
+  device: cpu
+
+forecast:
+  horizon: 5
+  n_sim: 500
+  quantiles: [0.05, 0.5, 0.95]
+
+evaluation:
+  metrics: [log_score, bic, icl]
+
+output:
+  write: [posterior, forecast, report]
