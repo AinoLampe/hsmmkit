@@ -64,8 +64,11 @@ def _simulate_one_path(
     z_d: Array,
     z_e: Array,
     init_state: Array,
+    nominal_dt: float = 1.0,
 ) -> tuple[Array, Array, Array]:
     """One path: `(states (T,), regimes (T,), values (T, M))`."""
+    if spec.engine == "explicit":
+        return _simulate_explicit_path(key, theta, spec, space, dt, z_pi, z_d, z_e, init_state, nominal_dt)
     if spec.duration_dependent_jumps:
         raise ConfigError(
             "simulating duration-dependent jumps is not supported yet",
@@ -99,7 +102,71 @@ def _simulate_one_path(
     return states, regimes, values
 
 
-@partial(jax.jit, static_argnames=("spec", "n_paths"))
+def _simulate_explicit_path(
+    key: Array,
+    theta: Params,
+    spec: ModelSpec,
+    space: StateSpace,
+    dt: Array,
+    z_pi: Array,
+    z_d: Array,
+    z_e: Array,
+    init_state: Array,
+    nominal_dt: float,
+) -> tuple[Array, Array, Array]:
+    """One path of the explicit-duration model: draw a sojourn from the pmf, then jump by `pi`.
+
+    State index `regime * D_max + (elapsed - 1)`, like the engine's. A regime without an allowed jump
+    (absorbing) stays for the rest of the path. Entry-time covariates are not supported (constant pmf).
+    """
+    if spec.duration_dependent_jumps:
+        raise ConfigError(
+            "simulating duration-dependent jumps is not supported yet",
+            path="model.duration.duration_dependent_jumps",
+        )
+    if getattr(spec.duration, "cov_idx", ()):
+        raise ConfigError(
+            "simulating an explicit model with duration covariates is not supported yet",
+            path="model.duration.covariates",
+        )
+    d_max, t_len = spec.d_max, dt.shape[0]
+    step_key, dur_key, emit_key = jax.random.split(key, 3)
+    log_pmf = spec.duration.log_pmf(theta, d_max, nominal_dt, None)  # (N, D_max)
+    j0 = (init_state // d_max).astype(jnp.int64)
+    d0 = (jax.random.categorical(dur_key, log_pmf[j0]) + 1).astype(jnp.int64)
+
+    def step(
+        carry: tuple[Array, Array, Array], xs: tuple[Array, Array]
+    ) -> tuple[tuple[Array, Array, Array], tuple[Array, Array]]:
+        j, e, d = carry
+        z_pi_t, key_t = xs
+        key_j, key_d = jax.random.split(key_t)
+        pi = spec.transition.jump_probs_t(theta, z_pi_t, space.layout)[j]
+        can_leave = jnp.any(pi > 0)
+        log_pi = jnp.where(pi > 0, jnp.log(jnp.where(pi > 0, pi, 1.0)), -jnp.inf)
+        j_new = jax.random.categorical(key_j, jnp.where(can_leave, log_pi, 0.0)).astype(jnp.int64)
+        d_new = (jax.random.categorical(key_d, log_pmf[j_new]) + 1).astype(jnp.int64)
+        ended = (e >= d) & can_leave
+        j2 = jnp.where(ended, j_new, j)
+        e2 = jnp.where(ended, jnp.int64(1), e + 1)
+        d2 = jnp.where(ended, d_new, d)
+        return (j2, e2, d2), (j2 * d_max + jnp.minimum(e2, d_max) - 1, j2)
+
+    first = (j0 * d_max, j0)
+    if t_len > 1:
+        carry0 = (j0, jnp.int64(1), d0)
+        _, (states_rest, regimes_rest) = jax.lax.scan(
+            step, carry0, (z_pi[1:], jax.random.split(step_key, t_len - 1))
+        )
+        states = jnp.concatenate([first[0][None], states_rest])
+        regimes = jnp.concatenate([first[1][None], regimes_rest])
+    else:
+        states, regimes = first[0][None], first[1][None]
+    values = spec.emission.sample(emit_key, regimes, dt, theta, z_e)
+    return states.astype(init_state.dtype), regimes.astype(init_state.dtype), values
+
+
+@partial(jax.jit, static_argnames=("spec", "n_paths", "nominal_dt"))
 def _simulate_core(
     key: Array,
     theta: Params,
@@ -111,11 +178,12 @@ def _simulate_core(
     z_e: Array,
     n_paths: int,
     init_state: Array,
+    nominal_dt: float,
 ) -> tuple[Array, Array, Array]:
     path_keys = jax.random.split(key, n_paths)
-    in_axes = (0, None, None, None, None, None, None, None, 0)
+    in_axes = (0, None, None, None, None, None, None, None, 0, None)
     return jax.vmap(_simulate_one_path, in_axes=in_axes)(
-        path_keys, theta, spec, space, dt, z_pi, z_d, z_e, init_state
+        path_keys, theta, spec, space, dt, z_pi, z_d, z_e, init_state, nominal_dt
     )
 
 
@@ -150,7 +218,7 @@ def simulate_paths(
     init_state = jnp.asarray(init_state, dtype=space.index.regime_of.dtype)
 
     states, regimes, values = _simulate_core(
-        key, theta, spec, space, dt, z_pi_b, z_d_b, z_e_b, n_paths, init_state
+        key, theta, spec, space, dt, z_pi_b, z_d_b, z_e_b, n_paths, init_state, float(jnp.median(dt))
     )
     _check_finite(values)
     return SimResult(states=states, regimes=regimes, values=values, log_rho=log_rho)
