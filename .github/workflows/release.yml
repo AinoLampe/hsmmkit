@@ -6,7 +6,8 @@ name: Release
 # Publishing uses PyPI trusted publishing (OIDC, no stored token): the projects `hsmmkit` on PyPI and TestPyPI
 # need a trusted publisher for this repository and workflow (environment `pypi` / `testpypi`), and the `pypi`
 # environment needs required reviewers (docs/guide/extending/stability.md, recipe/README.md).
-# `workflow_dispatch` with `publish_pypi` stays available for a manual re-run of the PyPI job.
+# `workflow_dispatch` with `publish_pypi` stays available for a manual re-run of the PyPI job, on a tag only.
+# Only `rc` pre-releases are used: a tag such as `v0.5.0a1` would count as a final release here.
 on:
   push:
     tags:
@@ -31,7 +32,7 @@ jobs:
         with:
           enable-cache: true
       - id: version
-        run: echo "version=$(uv run python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')" >> "$GITHUB_OUTPUT"
       - name: The tag must match the package version
         if: startsWith(github.ref, 'refs/tags/v')
         run: test "v${{ steps.version.outputs.version }}" = "${{ github.ref_name }}"
@@ -44,8 +45,9 @@ jobs:
           path: dist/
 
   github-release:
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    # after the publishing jobs that ran for this tag (a skipped one is fine, a failed one is not)
+    needs: [build, testpypi, verify-testpypi, pypi]
+    if: ${{ !failure() && !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -87,20 +89,24 @@ jobs:
       - name: Install the release candidate from TestPyPI into a fresh environment
         run: |
           uv venv --python 3.13 /tmp/rc-venv
+          ok=0
           for attempt in 1 2 3 4 5 6; do
-            if uv pip install --python /tmp/rc-venv/bin/python --index-url https://test.pypi.org/simple/ \
+            if uv pip install --refresh --python /tmp/rc-venv/bin/python --index-url https://test.pypi.org/simple/ \
                  --extra-index-url https://pypi.org/simple/ --index-strategy unsafe-best-match \
-                 "hsmmkit==${{ needs.build.outputs.version }}"; then break; fi
+                 "hsmmkit==${{ needs.build.outputs.version }}"; then ok=1; break; fi
             sleep 20  # the index needs a moment to list a new upload
           done
+          [ "$ok" = 1 ] || { echo "the release candidate did not appear on TestPyPI"; exit 1; }
       - name: Smoke check
-        run: /tmp/rc-venv/bin/python tools/smoke_install.py
+        run: |
+          export PATH=/tmp/rc-venv/bin:$PATH
+          python tools/smoke_install.py
 
   pypi:
     needs: build
     if: >-
       (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, 'rc'))
-      || (github.event_name == 'workflow_dispatch' && inputs.publish_pypi)
+      || (github.event_name == 'workflow_dispatch' && inputs.publish_pypi && startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     environment: pypi
     permissions:

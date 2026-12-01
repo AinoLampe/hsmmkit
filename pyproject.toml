@@ -15,7 +15,6 @@ keywords = ["hidden semi-Markov model", "HSMM", "regime detection", "segmentatio
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Science/Research",
-  "License :: OSI Approved :: Apache Software License",
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.13",

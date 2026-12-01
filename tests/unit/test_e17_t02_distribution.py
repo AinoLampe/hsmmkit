@@ -27,7 +27,7 @@ def test_e17_t02_project_metadata_is_complete() -> None:
     assert "Programming Language :: Python :: 3.13" in classifiers
     assert "Operating System :: OS Independent" in classifiers
     assert "Intended Audience :: Science/Research" in classifiers
-    assert "License :: OSI Approved :: Apache Software License" in classifiers
+    assert not any(c.startswith("License ::") for c in classifiers)  # PEP 639: not with an SPDX expression
     assert meta["license"] == "Apache-2.0"
     assert {"Documentation", "Source", "Changelog"} <= set(meta["urls"])  # type: ignore[call-overload]
     assert meta["readme"] == "README.md"
@@ -84,6 +84,7 @@ def test_e17_t02_recipe_run_requirements_match_pyproject() -> None:
     deps = {re.split(r"[<>=\[ ]", d)[0] for d in _project()["dependencies"]}  # type: ignore[attr-defined]
     assert run == {d.lower() for d in deps}
     assert "noarch: python" in recipe
+    assert "python {{ python_min }}" in recipe
     assert "hsmmkit = hsmmkit.cli.app:main" in recipe
     assert "run_constrained:" in recipe
 

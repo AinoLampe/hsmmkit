@@ -46,7 +46,8 @@ jobs:
         run: |
           uv venv --python 3.13 /tmp/smoke
           wheel="$(ls dist/*.whl)"
-          if [ -n "${{ matrix.variant.extras }}" ]; then target="${wheel}[${{ matrix.variant.extras }}]"; else target="${wheel}"; fi
+          wheel="$(realpath "$wheel")"
+          if [ -n "${{ matrix.variant.extras }}" ]; then target="hsmmkit[${{ matrix.variant.extras }}] @ file://${wheel}"; else target="${wheel}"; fi
           uv pip install --python /tmp/smoke/bin/python "$target"
       - name: Smoke check
         run: |
@@ -80,7 +81,8 @@ jobs:
         run: |
           uv venv --python 3.13 /tmp/smoke
           wheel="$(ls dist/*.whl)"
-          if [ -n "${{ matrix.variant.extras }}" ]; then target="${wheel}[${{ matrix.variant.extras }}]"; else target="${wheel}"; fi
+          wheel="$(realpath "$wheel")"
+          if [ -n "${{ matrix.variant.extras }}" ]; then target="hsmmkit[${{ matrix.variant.extras }}] @ file://${wheel}"; else target="${wheel}"; fi
           uv pip install --python /tmp/smoke/bin/python "$target"
       - name: Smoke check
         run: |
@@ -111,7 +113,8 @@ jobs:
         run: |
           uv venv --python 3.13 /tmp/smoke
           wheel="$(ls dist/*.whl)"
-          if [ -n "${{ matrix.variant.extras }}" ]; then target="${wheel}[${{ matrix.variant.extras }}]"; else target="${wheel}"; fi
+          wheel="$(realpath "$wheel")"
+          if [ -n "${{ matrix.variant.extras }}" ]; then target="hsmmkit[${{ matrix.variant.extras }}] @ file://${wheel}"; else target="${wheel}"; fi
           uv pip install --python /tmp/smoke/bin/python "$target"
       - name: Smoke check
         run: |
