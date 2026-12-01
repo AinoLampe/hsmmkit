@@ -39,7 +39,7 @@ def test_e10_t10_appendix_h_validates() -> None:
     assert cfg.online.alerts[0].p_off == 0.5
     assert cfg.evaluation.cv is not None
     assert cfg.estimation.method == "gem"
-    assert cfg.model.d_max == 300
+    assert cfg.model.d_max == 400
 
 
 def test_e10_t10_part1_config_builds_unchanged_with_new_defaults(tmp_path: Path) -> None:

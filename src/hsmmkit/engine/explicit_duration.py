@@ -571,6 +571,58 @@ def _regime_index(n_states: int) -> StateIndex:
     )
 
 
+def predictive_regime_probs(
+    posterior: Posterior, theta: Params, spec: ModelSpec, data: PreparedDataset
+) -> Array:
+    """`(T, N)`: `P(regime_t = k | y_{1:t-1})` from the `(regime, elapsed)` forward table.
+
+    A segment of regime `j` with `e` steps elapsed ends with the hazard `h_j(e) = p_j(e) / P(D_j >= e)` of the
+    sojourn pmf and then jumps by `pi_jk`; otherwise the regime continues: `P(k) = sum_{j,e} alpha_{t-1}(j, e)
+    [(1 - h_j(e)) 1[j = k] + h_j(e) pi_jk]`. An absorbing regime never ends (hazard 0). Needs the unchunked
+    posterior and a model that is not left-censored; the first step uses the initial regime distribution.
+    Constant jump matrix and pmf only (no transition or duration covariates).
+
+    Raises:
+        ConfigError: a chunked posterior (collapsed over elapsed), covariates or duration-dependent jumps.
+    """
+    from hsmmkit.model.duration.hazard import hazard
+
+    n, d_max = spec.n_states, spec.d_max
+    t_len = data.observations.shape[0]
+    cov_t, cov_d = data.cov_transition, data.cov_duration
+    has_cov = (cov_t is not None and cov_t.shape[-1] > 0) or (cov_d is not None and cov_d.shape[-1] > 0)
+    if spec.left_censored:
+        raise ConfigError(
+            "the explicit predictive regime distribution is not defined for a left-censored first segment",
+            path="model.left_censored",
+        )
+    if has_cov or spec.duration_dependent_jumps:
+        raise ConfigError(
+            "the explicit predictive regime distribution needs constant jumps and durations",
+            path="model.transition",
+        )
+    if posterior.log_alpha.shape[-1] != n * d_max:
+        raise ConfigError(
+            "the posterior is collapsed over elapsed time (chunked): no predictive regime distribution",
+            path="estimation.chunk_size",
+        )
+    log_pmf = _log_pmf(spec, theta, data)
+    haz = hazard(log_pmf)  # (N, D_max)
+    topology = getattr(spec.transition, "topology", None)
+    if topology is not None and topology.absorbing:
+        mask = np.isin(np.arange(n), topology.absorbing)[:, None]
+        haz = jnp.where(jnp.asarray(mask), 0.0, haz)
+    layout = build_memory_layout(n, 1, topology)
+    pi = spec.transition.jump_probs_t(theta, None, layout)  # (N, N), zero diagonal
+    alpha = jax.nn.softmax(posterior.log_alpha[:-1], axis=-1).reshape(-1, n, d_max)  # (T-1, N, D)
+    end = alpha * haz[None]
+    stay = jnp.sum(alpha * (1.0 - haz[None]), axis=-1)  # (T-1, N) the segment goes on
+    rest = stay + jnp.einsum("tj,jk->tk", jnp.sum(end, axis=-1), pi)
+    first = jax.nn.softmax(_log_rho(spec, theta))[None, :]
+    out: Array = jnp.concatenate([first, rest], axis=0) if t_len > 1 else first
+    return out
+
+
 @dataclass(frozen=True)
 class ExplicitDurationEngine:
     """HSMM inference with explicit sojourn pmfs (`engine == "explicit"`); state `(regime, elapsed)`.

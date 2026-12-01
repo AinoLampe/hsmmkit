@@ -139,7 +139,9 @@ def transition_mstep(
         out["transition.pi_rows"] = probs
     elif "transition.a" in theta:
         free_row, free_col = _flat_structure(layout)
-        ref = np.array([np.flatnonzero(layout.target_mask[r])[0] for r in range(layout.target_mask.shape[0])])
+        mask = layout.target_mask
+        # an absorbing regime (no allowed target) has no free entries: its reference column is never read
+        ref = np.array([np.flatnonzero(mask[r])[0] if mask[r].any() else 0 for r in range(mask.shape[0])])
         c = jnp.maximum(counts + jnp.where(jnp.asarray(layout.target_mask), extra, 0.0), 0.0)
         num = c[free_row, free_col]
         den = c[free_row, ref[free_row]]

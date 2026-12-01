@@ -68,6 +68,7 @@ nav:
       - Python API and CLI: guide/project.md
       - Command line: guide/cli.md
       - Presets and gates: guide/presets.md
+      - Tutorials: tutorials/index.md
       - Supervision (labels): guide/core/supervision.md
       - Online filtering: guide/core/online.md
       - Extending:

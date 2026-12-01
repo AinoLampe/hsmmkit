@@ -107,6 +107,8 @@ def diagnose(
 
     pit_entries: dict[str, dict[str, object]]
     try:  # a family without `cdf` (a plug-in may omit it) has no PIT: its entries carry the reason
+        if not hasattr(spec.emission, "cdf"):
+            raise NotImplementedError("no cdf")
         pred_probs = predictive_regime_probs(posterior, theta, spec, space, data)
         pit = pit_values(pred_probs, spec, theta, data)
         hist, ks_stat, ks_p = pit_histogram(np.asarray(pit))
@@ -118,7 +120,7 @@ def diagnose(
             "pit_ks_pvalue": _entry(ks_p),
             "ljung_box": _entry(lb),
         }
-    except (AttributeError, NotImplementedError):
+    except NotImplementedError:
         reason = f"{type(spec.emission).__name__} has no cdf: no PIT diagnostics"
         pit_entries = {
             k: _entry(None, reason) for k in ("pit_hist", "pit_ks_statistic", "pit_ks_pvalue", "ljung_box")

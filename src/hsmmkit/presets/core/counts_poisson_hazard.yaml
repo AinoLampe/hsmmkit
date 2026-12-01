@@ -1,0 +1,61 @@
+# Reliability counts: 30 units observed daily, three states (normal -> degraded -> failed), Poisson error counts
+# with the exposure of a calendar step, gamma sojourns, the failed state absorbing (topology matrix, right-censored).
+# Rates are per year (exposure = the step length in years under the calendar clock): 1, 4 and 12 events per day.
+schema_version: 1
+project:
+  name: counts_poisson_hazard
+  seed: 7
+  output_dir: runs/counts_poisson_hazard
+  log_level: INFO
+
+data:
+  source:
+    kind: csv
+    path: data/unit_counts.csv
+    observation_columns: [count]
+    sequence_column: unit_id
+    time_column: date
+  clock: calendar
+  sequences:
+    group_by: null
+    bucket_edges: [128, 256]
+  preparation:
+    missing_observations: mask
+
+model:
+  n_states: 3
+  engine: explicit
+  d_max: 150   # >= the 150 observed days: the explicit posterior of an absorbing regime needs d_max >= T
+  topology:
+    matrix: [[0, 1, 1], [0, 0, 1], [0, 0, 0]]   # normal -> degraded | failed, degraded -> failed, failed absorbs
+  initial_state: free
+  emission:
+    family: poisson
+    params:
+      rate: {mode: free, init: [300.0, 1500.0, 4000.0]}   # events per year
+  duration:
+    family: gamma
+    params:
+      shape: {mode: free, init: 3.0}
+      scale: {mode: free, init_mean_sojourn_steps: [40.0, 20.0, 60.0]}
+  transition:
+    order: 1
+    covariates: []
+
+estimation:
+  method: map
+  restarts: 2
+  max_iter: 200
+  init: [rolling_kmeans, random]
+  device: cpu
+
+forecast:
+  horizon: 14
+  n_sim: 500
+  quantiles: [0.1, 0.5, 0.9]
+
+evaluation:
+  metrics: [bic, icl]
+
+output:
+  write: [posterior, report]

@@ -29,7 +29,7 @@ data:
 model:
   n_states: 4
   engine: explicit
-  d_max: 300
+  d_max: 400
   topology: left_to_right
   left_censored: true
   initial_state: free
@@ -45,7 +45,7 @@ model:
       - {family: gamma,     params: {shape: {mode: free, init: 2.0}, scale: {mode: free, init: 20}}}
       - {family: gamma,     params: {shape: {mode: free, init: 2.0}, scale: {mode: free, init: 40}}}
       - {family: geometric, params: {rate:  {mode: free, init_mean_sojourn_steps: 15}}}
-      - {family: nonparametric, params: {pmf: {mode: free, prior: {type: dirichlet, alpha: 0.5}}}}
+      - {family: nonparametric, params: {logits: {mode: free, init_mean_sojourn_steps: 20, prior: {type: dirichlet, alpha: 0.5}}}}
     duration_dependent_jumps: false
   transition:
     order: 1
@@ -59,8 +59,6 @@ estimation:
   restarts: 4
   init: [labels, random]
   use_priors: true
-  gem:
-    tempering: {enabled: true, beta0: 0.3, steps: 10}
 
 forecast:
   horizon: 10
