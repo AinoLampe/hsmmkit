@@ -52,6 +52,22 @@ def _names(given: Sequence[str] | None, n: int, prefix: str) -> list[str]:
     return [str(g) for g in given]
 
 
+def _times_array(times: Any, n: int) -> tuple[np.ndarray, str]:  # noqa: ANN401
+    """`(times, kind)`: datetime64[ns] as is, integer step indices as int64, `None` as `arange(n)`."""
+    if times is None:
+        return np.arange(n, dtype=np.int64), "none"
+    arr = np.asarray(times)
+    if np.issubdtype(arr.dtype, np.datetime64):
+        return arr.astype("datetime64[ns]"), "datetime"
+    return arr.astype(np.int64), "int"
+
+
+def _origin_to_attr(value: Any) -> Any:  # noqa: ANN401
+    if isinstance(value, np.datetime64):
+        return str(np.datetime_as_string(value.astype("datetime64[ns]"), unit="ns"))
+    return int(value)
+
+
 def _pad(arrays: list[np.ndarray], fill: Any = np.nan) -> np.ndarray:  # noqa: ANN401
     t_max = max(a.shape[0] for a in arrays)
     out = np.full((len(arrays), t_max, *arrays[0].shape[1:]), fill, dtype=arrays[0].dtype)
@@ -71,6 +87,8 @@ def posterior_to_dataset(
     seq = [results] if not isinstance(results, Sequence) else list(results)
     n_states = np.asarray(seq[0].filtered).shape[1]
     lengths = np.asarray([np.asarray(r.filtered).shape[0] for r in seq], dtype=np.int64)
+    parsed = [_times_array(r.times, int(n)) for r, n in zip(seq, lengths, strict=True)]
+    times_list, kind = [p[0] for p in parsed], parsed[0][1]
     labels = [str(i) for i in range(len(seq))] if ids is None else [str(i) for i in ids]
     data: dict[str, Any] = {
         "filtered": (("sequence", "time", "state"), _pad([np.asarray(r.filtered) for r in seq])),
@@ -81,7 +99,7 @@ def posterior_to_dataset(
         ),
         "times": (
             ("sequence", "time"),
-            _pad([np.asarray(r.times).astype("datetime64[ns]") for r in seq], np.datetime64("NaT")),
+            _pad(times_list, np.datetime64("NaT") if kind == "datetime" else -1),
         ),
         "length": (("sequence",), lengths),
         "loglik": (("sequence",), np.asarray([r.loglik for r in seq], dtype=np.float64)),
@@ -119,7 +137,11 @@ def posterior_to_dataset(
             "time": np.arange(int(lengths.max())),
         },
     )
-    ds.attrs["pruned_states"] = list(seq[0].pruned_states)
+    ds.attrs["times_kind"] = kind
+    pruned = np.zeros((len(seq), n_states), dtype=np.uint8)
+    for i, r in enumerate(seq):
+        pruned[i, list(r.pruned_states)] = 1
+    ds["pruned"] = (("sequence", "state"), pruned)
     return cast("xr.Dataset", ds)
 
 
@@ -152,7 +174,7 @@ def posterior_from_dataset(ds: xr.Dataset) -> list[PosteriorResult]:
         )
         out.append(
             PosteriorResult(
-                times=ds["times"].values[i, :n],
+                times=None if ds.attrs.get("times_kind") == "none" else ds["times"].values[i, :n],  # type: ignore[arg-type]
                 filtered=jnp.asarray(filt),
                 smoothed=jnp.asarray(smo),
                 viterbi=path,
@@ -162,7 +184,7 @@ def posterior_from_dataset(ds: xr.Dataset) -> list[PosteriorResult]:
                 aic=float(ds["aic"].values[i]),
                 bic=float(ds["bic"].values[i]),
                 icl=float(ds["icl"].values[i]),
-                pruned_states=tuple(int(v) for v in ds.attrs.get("pruned_states", [])),
+                pruned_states=tuple(int(v) for v in np.flatnonzero(ds["pruned"].values[i])),
                 **extra,
             )
         )
@@ -187,7 +209,7 @@ def forecast_to_dataset(
             "cum_quantiles": (("horizon", "quantile", "series"), np.asarray(result.cum_quantiles)),
             "mean": (("horizon", "series"), np.asarray(result.mean)),
             "var": (("horizon", "series"), np.asarray(result.var)),
-            "horizon_times": (("horizon",), np.asarray(result.horizon_times).astype("datetime64[ns]")),
+            "horizon_times": (("horizon",), _times_array(result.horizon_times, h)[0]),
         },
         coords={
             "sim": np.arange(n_sim),
@@ -198,7 +220,7 @@ def forecast_to_dataset(
         },
     )
     ds.attrs.update(
-        origin_time=str(np.datetime_as_string(np.datetime64(result.origin_time, "ns"), unit="ns")),
+        origin_time=_origin_to_attr(result.origin_time),
         covariate_forecaster=result.covariate_forecaster,
         seed=int(result.seed),
     )
@@ -210,7 +232,11 @@ def forecast_from_dataset(ds: xr.Dataset) -> ForecastResult:
     from hsmmkit.inference.results import ForecastResult
 
     return ForecastResult(
-        origin_time=np.datetime64(ds.attrs["origin_time"], "ns"),
+        origin_time=(
+            np.datetime64(ds.attrs["origin_time"], "ns")
+            if isinstance(ds.attrs["origin_time"], str)
+            else int(ds.attrs["origin_time"])  # type: ignore[arg-type]
+        ),
         horizon_times=ds["horizon_times"].values,
         regime_probs=jnp.asarray(ds["regime_probs"].values),
         samples=jnp.asarray(ds["samples"].values),

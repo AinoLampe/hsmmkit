@@ -139,7 +139,9 @@ def from_hmmlearn(model: Any) -> tuple[ProjectConfig, Params]:  # noqa: ANN401
     cfg = parse_project_config(_base_raw(n, series, emission))
     stay = np.diag(trans)
     absorbing = stay >= 1.0 - 1e-15
-    rate = np.where(absorbing, _ABSORBING_RATE, -np.log(np.where(absorbing, 0.5, stay)))
+    with np.errstate(divide="ignore"):  # A_ii = 0 exits with probability 1: a large finite rate
+        exit_rate = np.minimum(-np.log(np.where(absorbing, 0.5, stay)), 1000.0)
+    rate = np.where(absorbing, _ABSORBING_RATE, exit_rate)
     pi_rows = np.zeros((n, n - 1))
     for i in range(n):
         others = np.arange(n) != i

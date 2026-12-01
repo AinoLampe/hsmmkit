@@ -158,3 +158,33 @@ def test_e16_t02_forecast_and_fit_xarray(fitted: tuple[object, object, object]) 
     fds = fit.to_xarray(state_names=["calm", "wild"])  # type: ignore[attr-defined]
     assert fds["emission.mean"].dims[0] == "state"
     assert list(fds["state"].values) == ["calm", "wild"]
+
+
+@pytest.mark.xarray
+def test_e16_t02_integer_and_missing_times_pruned_states_and_boundary_probabilities_round_trip(
+    fitted: tuple[object, object, object],
+) -> None:
+    """Step-index times stay integers, `times=None` becomes `None`, `pruned_states` is per sequence."""
+    from hsmmkit.interop.xarray import posterior_from_dataset, posterior_to_dataset
+
+    _, data, fit = fitted
+    base = decode(fit, data, samples=4, seed=1)  # type: ignore[arg-type]
+    steps = dataclasses.replace(
+        base, times=np.arange(200), pruned_states=(1,), boundary_prob=np.linspace(0, 1, 200)
+    )
+    none = dataclasses.replace(base, times=None, pruned_states=(), path_samples=None, boundary_prob=None)  # type: ignore[arg-type]
+    back = posterior_from_dataset(posterior_to_dataset(steps))[0]
+    assert back.times.dtype == np.int64
+    np.testing.assert_array_equal(back.times, steps.times)
+    np.testing.assert_array_equal(back.boundary_prob, steps.boundary_prob)  # type: ignore[arg-type]
+    assert back.pruned_states == (1,)
+    again = posterior_from_dataset(posterior_to_dataset(none))[0]
+    assert again.times is None
+    assert again.boundary_prob is None
+    assert again.path_samples is None
+    mixed = posterior_from_dataset(
+        posterior_to_dataset([steps, dataclasses.replace(steps, pruned_states=())])
+    )
+    assert [r.pruned_states for r in mixed] == [(1,), ()]
+    frame = posterior_frame(none)
+    assert list(frame["time"].iloc[::2][:3]) == [0, 1, 2]

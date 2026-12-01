@@ -54,7 +54,9 @@ def posterior_frame(
         frames.append(
             pd.DataFrame(
                 {
-                    "time": np.repeat(np.asarray(res.times), n_states),
+                    "time": np.repeat(
+                        np.arange(t_len) if res.times is None else np.asarray(res.times), n_states
+                    ),
                     "sequence": lab,
                     "state": np.tile(np.asarray(states, dtype=object), t_len),
                     "filtered": filt.reshape(-1),

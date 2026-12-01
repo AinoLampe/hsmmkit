@@ -67,6 +67,18 @@ def test_e16_t02_univariate_and_categorical_models_match_hmmlearn() -> None:
     assert abs(_score(from_hmmlearn(absorbing), sample.astype(float), 1) - theirs) <= 1e-8 * abs(theirs)
 
 
+def test_e16_t02_zero_self_transition_and_zero_off_diagonals_match_hmmlearn() -> None:
+    """`A_ii = 0` (an exit with probability 1) and structural zeros of `transmat_` are reproduced."""
+    model = hmmlearn_hmm.GaussianHMM(n_components=3, covariance_type="diag", init_params="", params="")
+    model.startprob_ = np.array([0.5, 0.5, 0.0])
+    model.transmat_ = np.array([[0.0, 0.7, 0.3], [0.2, 0.8, 0.0], [0.0, 1.0, 0.0]])
+    model.means_ = np.array([[-2.0], [0.0], [2.0]])
+    model.covars_ = np.array([[0.5], [0.4], [0.6]])
+    x, _ = model.sample(200, random_state=1)
+    theirs = float(model.score(x))
+    assert abs(_score(from_hmmlearn(model), x, 1) - theirs) <= 1e-8 * abs(theirs)
+
+
 def test_e16_t02_unfitted_and_unsupported_models_are_refused() -> None:
     """A model without fitted attributes raises `ValueError`; other classes a `ConfigError`."""
     with pytest.raises(ValueError, match="not fitted"):
