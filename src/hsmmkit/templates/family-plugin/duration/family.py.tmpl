@@ -1,0 +1,19 @@
+"""The {{name}} duration family (placeholder: the geometric duration -- replace it)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from hsmmkit.model.duration.geometric import GeometricDuration
+
+
+@dataclass(frozen=True)
+class {{Class}}(GeometricDuration):
+    """TODO: describe the sojourn law. Placeholder: `d - 1 ~ Geometric(a_i)` (inherited unchanged).
+
+    A phase family implements `n_phases`, `advance_prob`, `advance_prob_t`, `log_pmf`, `mean_sojourn`,
+    `init_from_mean_sojourn`; an explicit family subclasses `ExplicitDurationBase` and supplies
+    `_log_pmf_one` and `_tail_one` (see `hsmmkit.model.duration.gamma`).
+    """
+
+    name: str = "{{name}}"

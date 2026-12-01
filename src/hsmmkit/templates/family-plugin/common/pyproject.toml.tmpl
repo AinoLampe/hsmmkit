@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hsmmkit-{{name}}"
+version = "0.1.0"
+description = "A {{name}} {{kind}} family for hsmmkit"
+requires-python = ">=3.13"
+dependencies = ["hsmmkit"]
+
+[project.entry-points."hsmmkit.{{kind}}"]
+{{name}} = "{{pkg}}.family:{{Class}}"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/{{pkg}}"]
+
+[tool.pytest.ini_options]
+testpaths = ["src/{{pkg}}/tests"]

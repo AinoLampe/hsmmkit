@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hsmmkit-vonmises"
+version = "0.1.0"
+description = "A von Mises (circular) emission family for hsmmkit, as an entry-point plug-in"
+requires-python = ">=3.13"
+dependencies = ["hsmmkit"]
+
+[project.entry-points."hsmmkit.emission"]
+vonmises = "hsmmkit_vonmises.family:VonMisesFamily"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hsmmkit_vonmises"]
+
+[tool.pytest.ini_options]
+testpaths = ["src/hsmmkit_vonmises/tests"]

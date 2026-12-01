@@ -56,7 +56,7 @@ def _register_core() -> None:
     )
     for short, description, fixture in core:
         name = f"core/{short}"
-        if name not in REGISTRY.names("preset"):
+        if not REGISTRY.is_registered("preset", name):
             register_preset(Preset(name, description, _core_yaml(short), fixture))
 
 

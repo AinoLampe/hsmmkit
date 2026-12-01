@@ -105,20 +105,30 @@ def diagnose(
     mean_duration, mean_duration_ratio = _posterior_mean_duration(theta, spec, space, data, viterbi_path)
     ordering_ok, label_switching_risk = _ordering_check(theta, spec)
 
-    pred_probs = predictive_regime_probs(posterior, theta, spec, space, data)
-    pit = pit_values(pred_probs, spec, theta, data)
-    hist, ks_stat, ks_p = pit_histogram(np.asarray(pit))
-    residuals = jax.scipy.stats.norm.ppf(jnp.clip(pit, _PIT_EPS, 1.0 - _PIT_EPS))
-    lb = ljung_box(np.asarray(residuals), lags=(10, 20))
+    pit_entries: dict[str, dict[str, object]]
+    try:  # a family without `cdf` (a plug-in may omit it) has no PIT: its entries carry the reason
+        pred_probs = predictive_regime_probs(posterior, theta, spec, space, data)
+        pit = pit_values(pred_probs, spec, theta, data)
+        hist, ks_stat, ks_p = pit_histogram(np.asarray(pit))
+        residuals = jax.scipy.stats.norm.ppf(jnp.clip(pit, _PIT_EPS, 1.0 - _PIT_EPS))
+        lb = ljung_box(np.asarray(residuals), lags=(10, 20))
+        pit_entries = {
+            "pit_hist": _entry(hist),
+            "pit_ks_statistic": _entry(ks_stat),
+            "pit_ks_pvalue": _entry(ks_p),
+            "ljung_box": _entry(lb),
+        }
+    except (AttributeError, NotImplementedError):
+        reason = f"{type(spec.emission).__name__} has no cdf: no PIT diagnostics"
+        pit_entries = {
+            k: _entry(None, reason) for k in ("pit_hist", "pit_ks_statistic", "pit_ks_pvalue", "ljung_box")
+        }
 
     return {
         "regime_occupancy": _regime_occupancy(posterior.regime_smoothed()),
         "posterior_mean_duration": mean_duration,
         "posterior_mean_duration_ratio": mean_duration_ratio,
-        "pit_hist": _entry(hist),
-        "pit_ks_statistic": _entry(ks_stat),
-        "pit_ks_pvalue": _entry(ks_p),
-        "ljung_box": _entry(lb),
+        **pit_entries,
         "ordering_check": ordering_ok,
         "label_switching_risk": label_switching_risk,
         "restart_dispersion": _restart_dispersion(fit.restarts),
