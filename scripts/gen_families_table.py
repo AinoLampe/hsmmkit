@@ -27,8 +27,8 @@ numerical M-steps (ECM) or by MAP; without a conjugate prior it is not available
 """
 
 
+def _core(kind: str) -> list[Any]:
     """The core entries of `kind`: the page must not depend on the plug-ins installed where it is made."""
-    """The core entries of `kind`: the page must not depend on the plug-ins installed where it is generated."""
     return [e for e in REGISTRY.entries(kind) if e.provenance == "hsmmkit.core"]  # type: ignore[arg-type]
 
 
