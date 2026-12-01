@@ -37,6 +37,7 @@ def _data(seed: int = 0, n: int = 900) -> tuple[np.ndarray, np.ndarray]:
     return frame[["y"]].to_numpy(), frame["regime"].to_numpy()
 
 
+@pytest.mark.slow
 def test_e16_t01_the_applicable_scikit_learn_estimator_checks_pass() -> None:
     """AC1: `check_estimator` with the documented exclusion list (`EXCLUDED_CHECKS`)."""
     est = HSMM(n_states=3, duration="geometric", **_FAST)

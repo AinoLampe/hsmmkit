@@ -7,12 +7,13 @@ pip install 'hsmmkit[sklearn]'
 ```python
 from hsmmkit.interop.sklearn import HSMM
 
-model = HSMM(n_states=3, emission="gaussian", duration="negbin", r=3, random_state=0,
-             **{"estimation.restarts": 4})        # dotted configuration overrides
-model.fit(X, lengths=[300, 450, 250])             # X: (sum T_b, M), hmmlearn-style lengths
-model.predict(X, [300, 450, 250])                 # Viterbi regimes, concatenated
-model.predict_proba(X, filtered=True)             # smoothed (default) or filtered probabilities
-model.score(X)                                    # total log-likelihood (the GridSearchCV default scorer)
+model = HSMM(
+    n_states=3, emission="gaussian", duration="negbin", r=3, random_state=0, **{"estimation.restarts": 4}
+)  # dotted configuration overrides
+model.fit(X, lengths=[300, 450, 250])  # X: (sum T_b, M), hmmlearn-style lengths
+model.predict(X, [300, 450, 250])  # Viterbi regimes, concatenated
+model.predict_proba(X, filtered=True)  # smoothed (default) or filtered probabilities
+model.score(X)  # total log-likelihood (the GridSearchCV default scorer)
 ```
 
 | call | behaviour |
