@@ -211,10 +211,14 @@ def test_e16_t04_duplicate_names_across_distributions_are_a_config_error(tmp_pat
     code = (
         "from hsmmkit.plugins import REGISTRY\n"
         "from hsmmkit.utils.errors import ConfigError\n"
-        "try:\n    REGISTRY.names('emission')\nexcept ConfigError as e:\n    print('ERR', e)\n"
+        "print('OK', REGISTRY.get('emission', 'student_t').__name__)\n"  # unrelated names keep working
+        "for name in ('dup', 'gaussian'):\n"
+        "    try:\n        REGISTRY.get('emission', name)\n"
+        "    except ConfigError as e:\n        print('ERR', e)\n"
     )
     out = _run(["-c", code], tmp_path)
     assert out.returncode == 0, out.stderr
+    assert "OK" in out.stdout
     assert "ERR" in out.stdout
     assert "alpha-pkg 1.0" in out.stdout
     assert "beta-pkg 2.0" in out.stdout
@@ -223,6 +227,7 @@ def test_e16_t04_duplicate_names_across_distributions_are_a_config_error(tmp_pat
         clash, "clash-pkg", "0.3", {"hsmmkit.emission": {"gaussian": "clash_mod:F"}}, {"clash_mod.py": body}
     )
     out = _run(["-c", code], clash)
+    assert "OK" in out.stdout
     assert "ERR" in out.stdout
     assert "clash-pkg 0.3" in out.stdout
     assert "hsmmkit.core" in out.stdout
@@ -241,13 +246,12 @@ def test_e16_t04_import_hsmmkit_never_runs_discovery(tmp_path: Path) -> None:
         "import hsmmkit, hsmmkit.cli.app\n"
         "from hsmmkit.plugins import REGISTRY\n"
         "assert REGISTRY._discovered is False\n"
-        "for _ in range(2):\n"
-        "    try:\n        REGISTRY.names('emission')\n"
-        "    except Exception as e:\n        print('ERR', type(e).__name__)\n"
+        "REGISTRY.names('emission')\n"
+        "print('names ok')\n"
     )
     out = _run(["-c", code], tmp_path)
     assert out.returncode == 0, out.stderr
-    assert out.stdout.split() == ["ERR", "ConfigError", "ERR", "ConfigError"]  # the error is sticky
+    assert out.stdout.split() == ["names", "ok"]  # discovery does not fail as a whole: only the name does
 
 
 def test_e16_t04_a_plugin_with_an_import_error_is_listed_failed_and_raises_only_when_used(
@@ -320,6 +324,9 @@ def test_e16_t04_new_family_refuses_bad_names_kinds_and_existing_directories(tmp
             new_family(bad, directory=tmp_path)
     with pytest.raises(ConfigError, match="unknown kind"):
         new_family("foo", kind="metric", directory=tmp_path)
+    for taken in ("gaussian", "class"):
+        with pytest.raises(ConfigError):  # a registered component name / a Python keyword
+            new_family(taken, directory=tmp_path)
     new_family("foo", directory=tmp_path)
     with pytest.raises(ConfigError, match="already exists"):
         new_family("foo", directory=tmp_path)

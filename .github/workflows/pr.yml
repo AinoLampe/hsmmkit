@@ -103,7 +103,7 @@ jobs:
           uv build --wheel --out-dir dist/ examples/plugins/hsmmkit-vonmises
       - name: Install both into a fresh environment (plus pytest and the contract suites' test dependencies)
         run: |
-          uv venv /tmp/plugin-venv
+          uv venv --python 3.13 /tmp/plugin-venv
           uv pip install --python /tmp/plugin-venv/bin/python dist/*.whl pytest scipy
       - name: Discovery and the contract suite of the plug-in
         run: |

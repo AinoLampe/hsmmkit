@@ -121,7 +121,7 @@ def _poison(value: object) -> object:
 def check_nan_inputs(case: MetricCase) -> None:
     """3. NaN-filled arrays give a number (NaN allowed) or a `ValueError` / `HsmmkitError`, nothing else."""
     ctx = case.ctx_factory()
-    poisoned = {k: (_poison(v) if k in ("realized", "labels") else v) for k, v in ctx.items()}
+    poisoned = {k: _poison(v) for k, v in ctx.items()}
     try:
         out = case.metric(**poisoned)
     except (ValueError, HsmmkitError):

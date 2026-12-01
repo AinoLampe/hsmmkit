@@ -173,7 +173,7 @@ def _plugin_lines(kind: str | None) -> list[str]:
             if entry.name not in infos:
                 rows.append((k, entry.name, entry.provenance, core_version, "core"))
         for info in infos.values():
-            rows.append((k, info.name, info.distribution, info.version, info.status))
+            rows.append((k, info.name, info.distribution, info.version, info.status.splitlines()[0]))
     widths = [max(len(r[i]) for r in rows) if rows else 0 for i in range(4)]
     return [
         f"{r[0]:<{widths[0]}}  {r[1]:<{widths[1]}}  {r[2]:<{widths[2]}}  {r[3]:<{widths[3]}}  {r[4]}"
@@ -461,7 +461,7 @@ def build_app(
     def plugins_list_cmd(
         kind: str | None = typer.Option(None, "--kind", help="Only this registry kind (e.g. emission)."),
     ) -> None:
-        """List components: name, kind, distribution, version and load status (plug-ins are imported)."""
+        """List components: kind, name, distribution, version, status (plug-in modules are imported)."""
         with exit_on_error():
             for line in _plugin_lines(kind):
                 typer.echo(line)

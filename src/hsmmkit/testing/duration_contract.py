@@ -180,6 +180,18 @@ CHECKS: dict[str, Callable[[DurationCase], None]] = {
 }
 
 
+def not_applicable(case: DurationCase, check: str) -> str | None:
+    """The reason `check` does not apply to `case` (`None` when it does)."""
+    fam = case.factory()
+    if check == "censoring_survival" and not hasattr(fam, "tail_mass"):
+        return "phase family: censoring uses the engine's survival recursion, not a closed form"
+    if check == "phase_explicit_agreement" and not (
+        getattr(fam, "representation", None) == "phase" and getattr(fam, "supports_explicit", False)
+    ):
+        return "not a phase family that supports the explicit representation"
+    return None
+
+
 def check_duration(case: DurationCase, check: str | None = None) -> None:
     """Run one check (or all) on `case`; raises `AssertionError` with a readable message on failure."""
     for name, fn in CHECKS.items():
@@ -200,4 +212,7 @@ def test_duration_contract(duration_case: DurationCase, duration_check: str) -> 
     """One check of the contract on one duration case."""
     if duration_check in duration_case.skip:
         pytest.skip(duration_case.skip[duration_check])
+    reason = not_applicable(duration_case, duration_check)
+    if reason is not None:
+        pytest.skip(reason)
     CHECKS[duration_check](duration_case)

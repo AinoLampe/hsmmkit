@@ -1,6 +1,6 @@
 """`hsmmkit new-family`: generate a plug-in package from `templates/family-plugin/` (E16-T04).
 
-The template tree ships as package data. It is rendered with plain `{{ variable }}` substitution
+The template tree ships as package data. It is rendered with plain `{{variable}}` substitution
 (`name`, `pkg`, `Class`, `kind`; no template engine dependency, ADR-0017): files end in `.tmpl`, the directory
 `__pkg__` becomes the package directory. The result is an installable package (entry point included) whose
 contract tests pass as generated.
@@ -8,6 +8,7 @@ contract tests pass as generated.
 
 from __future__ import annotations
 
+import keyword
 import re
 from importlib import resources
 from pathlib import Path
@@ -53,8 +54,12 @@ def new_family(name: str, *, kind: str = "emission", directory: Path | None = No
     """
     if kind not in KINDS:
         raise ConfigError(f"unknown kind {kind!r}; kinds: {', '.join(KINDS)}", path="kind")
-    if not _NAME.match(name):
+    if not _NAME.match(name) or keyword.iskeyword(name):
         raise ConfigError(f"invalid family name {name!r}: use lowercase letters, digits and `_`", path="name")
+    from hsmmkit.plugins import REGISTRY
+
+    if REGISTRY.has(kind, name):  # type: ignore[arg-type]
+        raise ConfigError(f"{kind} '{name}' is already registered: choose another name", path="name")
     target = (directory or Path.cwd()) / f"hsmmkit-{name.replace('_', '-')}"
     if target.exists():
         raise ConfigError(f"{target} already exists", path="dir")

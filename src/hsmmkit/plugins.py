@@ -125,7 +125,7 @@ class Registry:
         self._entries: dict[str, dict[str, Entry]] = {kind: {} for kind in KINDS}
         self._plugins: dict[str, dict[str, tuple[PluginInfo, Any]]] = {kind: {} for kind in KINDS}
         self._discovered = False
-        self._discovery_error: ConfigError | None = None
+        self._conflicts: dict[tuple[str, str], str] = {}
 
     def _kind(self, kind: str) -> dict[str, Entry]:
         try:
@@ -136,14 +136,19 @@ class Registry:
     def _load(self, kind: str, name: str) -> None:
         """Import the plug-in `name` of `kind` (once); raises `ConfigError` naming its distribution."""
         info, ep = self._plugins[kind][name]
+        if (kind, name) in self._conflicts:
+            raise ConfigError(self._conflicts[(kind, name)])
         if info.status.startswith("failed"):
             raise ConfigError(f"plug-in {kind} '{name}' of {info.distribution} {info.version}: {info.status}")
         clash = self._entries[kind].get(name)
-        if clash is not None:
-            info.status = f"failed to load: clashes with {clash.provenance}"
-            raise ConfigError(
-                f"{kind} '{name}' of {info.distribution} {info.version} clashes with {clash.provenance}"
+        if clash is not None:  # a core module imported after the scan registered the name
+            self._conflict(
+                kind,
+                name,
+                f"{kind} '{name}' of {info.distribution} {info.version} clashes with {clash.provenance} "
+                "(plug-ins cannot override a registered component)",
             )
+            raise ConfigError(self._conflicts[(kind, name)])
         try:
             obj = ep.load()
         except Exception as exc:  # a plug-in may fail in any way: report it against its distribution
@@ -190,6 +195,8 @@ class Registry:
         """
         self._discover()
         entries = self._kind(kind)
+        if name in self._plugins[kind] and (kind, name) in self._conflicts:
+            raise ConfigError(self._conflicts[(kind, name)])
         if name not in entries and name in self._plugins[kind]:
             self._load(kind, name)
         entry = entries.get(name)
@@ -244,44 +251,46 @@ class Registry:
     def _discover(self) -> None:
         """Scan the `hsmmkit.<kind>` entry-point groups once (nothing is imported).
 
-        Raises:
-            ConfigError: a name is offered by two distributions, or by a distribution and the core.
+        A name offered by two distributions, or by a distribution and the core, is recorded as a conflict of
+        that name only: requesting it raises a `ConfigError` naming both, every other name keeps working.
         """
         if self._discovered:
-            if self._discovery_error is not None:
-                raise self._discovery_error
             return
-        self._discovered = True  # first: a failure below must not make every later call rescan
-        try:
-            self._scan()
-        except ConfigError as exc:  # a half-scanned registry would hide plug-ins: fail every later call too
-            self._discovery_error = exc
-            raise
-
-    def _scan(self) -> None:
+        self._discovered = True
         for kind in PLUGIN_KINDS:
-            found: dict[str, PluginInfo] = {}
             for ep in metadata.entry_points(group=f"{PLUGIN_GROUP_PREFIX}{kind}"):
-                dist = ep.dist
-                dist_name = str(dist.metadata["Name"]) if dist is not None else "unknown"
-                version = str(dist.version) if dist is not None else "?"
+                try:
+                    dist = ep.dist
+                    dist_name = str(dist.metadata["Name"]) if dist is not None else "unknown"
+                    version = str(dist.version) if dist is not None else "?"
+                except Exception:  # a damaged distribution record: keep the entry, flag it
+                    dist_name, version = "unknown", "?"
                 info = PluginInfo(kind, ep.name, ep.value, dist_name, version)
-                other = found.get(ep.name)
-                if other is not None and (other.distribution, other.version) != (dist_name, version):
-                    raise ConfigError(
-                        f"{kind} '{ep.name}' is registered by two distributions: "
-                        f"{other.distribution} {other.version} and {dist_name} {version}"
-                    )
+                other = self._plugins[kind].get(ep.name)
                 if other is not None:
-                    continue  # the same distribution listed twice (e.g. two metadata copies on the path)
+                    first = other[0]
+                    if (first.distribution, first.version) == (dist_name, version):
+                        continue  # the same distribution listed twice (two metadata copies on the path)
+                    self._conflict(
+                        kind,
+                        ep.name,
+                        f"{kind} '{ep.name}' is registered by two distributions: "
+                        f"{first.distribution} {first.version} and {dist_name} {version}",
+                    )
+                    continue
+                self._plugins[kind][ep.name] = (info, ep)
                 core = self._entries[kind].get(ep.name)
                 if core is not None:
-                    raise ConfigError(
+                    self._conflict(
+                        kind,
+                        ep.name,
                         f"{kind} '{ep.name}' of {dist_name} {version} clashes with {core.provenance} "
-                        "(plug-ins cannot override a registered component)"
+                        "(plug-ins cannot override a registered component)",
                     )
-                found[ep.name] = info
-                self._plugins[kind][ep.name] = (info, ep)
+
+    def _conflict(self, kind: str, name: str, message: str) -> None:
+        self._conflicts[(kind, name)] = message
+        self._plugins[kind][name][0].status = f"conflict: {message}"
 
 
 REGISTRY = Registry()
