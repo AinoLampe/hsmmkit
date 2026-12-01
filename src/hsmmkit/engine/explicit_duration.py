@@ -579,8 +579,8 @@ def predictive_regime_probs(
     A segment of regime `j` with `e` steps elapsed ends with the hazard `h_j(e) = p_j(e) / P(D_j >= e)` of the
     sojourn pmf and then jumps by `pi_jk`; otherwise the regime continues: `P(k) = sum_{j,e} alpha_{t-1}(j, e)
     [(1 - h_j(e)) 1[j = k] + h_j(e) pi_jk]`. An absorbing regime never ends (hazard 0). Needs the unchunked
-    posterior; the first step uses the initial regime distribution. Constant jump matrix and pmf only (no
-    transition or duration covariates).
+    posterior and a model that is not left-censored; the first step uses the initial regime distribution.
+    Constant jump matrix and pmf only (no transition or duration covariates).
 
     Raises:
         ConfigError: a chunked posterior (collapsed over elapsed), covariates or duration-dependent jumps.
@@ -591,6 +591,11 @@ def predictive_regime_probs(
     t_len = data.observations.shape[0]
     cov_t, cov_d = data.cov_transition, data.cov_duration
     has_cov = (cov_t is not None and cov_t.shape[-1] > 0) or (cov_d is not None and cov_d.shape[-1] > 0)
+    if spec.left_censored:
+        raise ConfigError(
+            "the explicit predictive regime distribution is not defined for a left-censored first segment",
+            path="model.left_censored",
+        )
     if has_cov or spec.duration_dependent_jumps:
         raise ConfigError(
             "the explicit predictive regime distribution needs constant jumps and durations",

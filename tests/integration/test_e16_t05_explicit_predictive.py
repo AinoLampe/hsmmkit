@@ -37,3 +37,14 @@ def test_e16_t05_explicit_predictive_refuses_a_chunked_posterior(tmp_path: Path)
     post = ExplicitDurationEngine(chunk_size=20).forward_backward(theta, spec_e, build_explicit(spec_e), data)
     with pytest.raises(ConfigError, match="chunk"):
         predictive_regime_probs(post, theta, spec_e, build_explicit(spec_e), data)
+
+
+def test_e16_t05_explicit_predictive_refuses_a_left_censored_model(tmp_path: Path) -> None:
+    """The first segment's residual-life law is not modelled here: a `ConfigError` names `left_censored`."""
+    spec_e, theta = em_models.build(
+        tmp_path, "gaussian", "geometric", engine="explicit", d_max=50, left_censored=True
+    )
+    data = dataclasses.replace(em_models.dataset("gaussian", 40, 3), clock="steps")
+    post = ExplicitDurationEngine().forward_backward(theta, spec_e, build_explicit(spec_e), data)
+    with pytest.raises(ConfigError, match="left-censored"):
+        predictive_regime_probs(post, theta, spec_e, build_explicit(spec_e), data)

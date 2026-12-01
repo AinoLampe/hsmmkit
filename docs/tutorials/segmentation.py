@@ -168,6 +168,7 @@ assert summary["covering"] >= 0.8, summary
 assert summary["ari"] >= 0.8, summary
 assert len(cv.summary) > 0
 assert out.shape[0] == len(stream)
+assert any(e["kind"] == "on" for e in events), events  # the regime-3 alert fired on the stream
 assert np.isfinite(out[[c for c in out.columns if c.startswith("smoothed_")]].to_numpy()[-1]).all()
 elapsed = time.time() - started
 print(f"tutorial finished in {elapsed:.0f} s")

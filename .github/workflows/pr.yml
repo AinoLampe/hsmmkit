@@ -148,6 +148,7 @@ jobs:
           PY
 
   tutorials:
+    if: github.event_name == 'pull_request'
     # only for pull requests that touch the tutorials, the presets or their generators (the run takes minutes)
     runs-on: ubuntu-latest
     env:

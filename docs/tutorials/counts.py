@@ -76,17 +76,14 @@ def remaining(regime: int, elapsed: np.ndarray) -> float:
     return total / weight if weight > 0 else float("nan")
 
 
-expected, actual = [], []
-for k, unit in enumerate(batch.sequences):
+expected = []
+for unit in batch.sequences:
     post = decode(fit, unit.window(0, 70))
     last = np.asarray(post.augmented.elapsed_posterior())[-1]  # (N, D_max) at day 70
     regime = int(np.argmax(last.sum(axis=1)))
     if regime == 2:
         continue
-    truth = frame.loc[frame["unit_id"] == k, "state"].to_numpy()
-    left = int(np.argmax(truth[69:] != truth[69]) if (truth[69:] != truth[69]).any() else np.nan)
     expected.append(remaining(regime, last[regime]))
-    actual.append(float(left))
 print(f"{len(expected)} units still running at day 70")
 print("expected remaining days (first five):", np.round(expected[:5], 1).tolist())
 
