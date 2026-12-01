@@ -173,8 +173,8 @@ def simulate_r7(seed: int, n_seq: int = 50, t_len: int = 300) -> pd.DataFrame:
 def simulate_r8(seed: int, t_len: int = 8000) -> pd.DataFrame:
     """R8: Poisson counts, 2 regimes with gamma durations, daily calendar grid (`dt` in years).
 
-    and ignores an irregular `dt` (see `docs/guide/core/validation.md`); the recovery scenario uses `[1.0]`.
-    ignores an irregular `dt` (see `docs/guide/core/validation.md`), so the recovery scenario uses `[1.0]`.
+    `R8_TRUTH["dt_days"]` lists the gaps (in days) drawn per step. The explicit engine assumes a regular grid
+    and ignores an irregular `dt` (see `docs/guide/core/validation.md`), so the recovery scenario uses `[1.0]`.
     """
     rng = np.random.default_rng(seed)
     tr = R8_TRUTH
