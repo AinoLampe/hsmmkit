@@ -34,8 +34,39 @@ def test_e8_t04_baseline_averages_runs_and_keeps_only_common_benchmarks(tmp_path
     assert built == [{"name": "x", "mean": 2.0}, {"name": "y", "mean": 4.0}]
 
 
-def test_e8_t04_committed_baseline_has_the_simplified_format() -> None:
-    """`compare_benchmarks.py` reads `[{name, mean}]` entries with positive means."""
-    entries = json.loads((ROOT / "benchmarks" / "baseline.json").read_text())
+def test_e8_t04_committed_baseline_has_the_runner_and_benchmark_entries() -> None:
+    """E17-T03 format: `{"runner": {...hardware...}, "benchmarks": [{name, mean}]}` with positive means."""
+    document = json.loads((ROOT / "benchmarks" / "baseline.json").read_text())
+    assert set(document) == {"runner", "benchmarks"}
+    assert {"cpu", "cores", "system", "python"} <= set(document["runner"])
+    entries = document["benchmarks"]
     assert entries
     assert all(set(e) == {"name", "mean"} and e["mean"] > 0 for e in entries)
+
+
+def test_e17_t03_runner_block_is_read_from_machine_info(tmp_path: Path) -> None:
+    """`runner_of` reduces `machine_info` to the stable hardware fields."""
+    module = _module()
+    path = tmp_path / "m.json"
+    path.write_text(
+        json.dumps(
+            {
+                "machine_info": {
+                    "cpu": {"brand_raw": "Some CPU", "count": 8},
+                    "system": "Linux",
+                    "release": "6.1",
+                    "python_version": "3.13.1",
+                    "machine": "x86_64",
+                },
+                "benchmarks": [],
+            }
+        )
+    )
+    runner = module.runner_of(path)  # type: ignore[attr-defined]
+    assert runner == {
+        "cpu": "Some CPU",
+        "cores": 8,
+        "system": "Linux 6.1",
+        "python": "3.13.1",
+        "machine": "x86_64",
+    }

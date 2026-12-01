@@ -3,8 +3,8 @@
 `deprecated(since, remove_in, alternative)` decorates a function or class; `warn_deprecated(...)` announces a
 config key, option or other non-callable. Both emit a `DeprecationWarning` that names the removal version
 and the replacement, and record the deprecation in `DEPRECATIONS`, which
-`tests/unit/test_e17_t03_deprecations.py` checks against `hsmmkit.__version__` (nothing may outlive its removal
-version) and against the two-minor rule (`0.y` deprecations are removed no earlier than `0.(y+2)`).
+`tests/unit/test_e17_t03_deprecations.py` checks against `hsmmkit.__version__` (nothing may outlive its
+removal version) and against the two-minor rule (`0.y` deprecations are removed no earlier than `0.(y+2)`).
 """
 
 from __future__ import annotations

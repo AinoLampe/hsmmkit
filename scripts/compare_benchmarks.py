@@ -17,7 +17,8 @@ REGRESSION_THRESHOLD = 0.30
 
 def load_baseline(path: Path) -> dict[str, float]:
     """Return {benchmark name: baseline mean seconds} from the simplified baseline format."""
-    entries = json.loads(path.read_text())
+    data = json.loads(path.read_text())
+    entries = data["benchmarks"] if isinstance(data, dict) else data  # the list is the pre-0.5.0 format
     return {entry["name"]: entry["mean"] for entry in entries}
 
 

@@ -45,6 +45,21 @@ def test_e4_t07_baseline_has_an_entry_for_every_benchmark() -> None:
     assert all(mean > 0 for mean in baseline.values())
 
 
+def test_e17_t03_baseline_covers_the_part_ii_benchmark_set() -> None:
+    """E17-T03 AC3: batch forward-backward and EM iteration, online update, fixed-lag at L = 20, DD jumps."""
+    compare = _load_compare_module()
+    baseline = compare.load_baseline(ROOT / "benchmarks" / "baseline.json")
+    for name in (
+        "test_e12_t01b_batched_forward_backward_time_budget",
+        "test_e13_t02a_one_em_iteration_time_budget",
+        "test_e15_t01_update_time_budget",
+        "test_e17_t03_fixed_lag_smoothed_at_l20",
+        "test_e17_t03_explicit_dd_jumps_forward_backward",
+        "test_e4_t03a_forward_time_budget",
+    ):
+        assert name in baseline, name
+
+
 def test_e4_t07_comparison_passes_on_baseline_and_fails_on_a_31_percent_regression() -> None:
     """AC1: the comparison script accepts the baseline itself and rejects a > 30 % slowdown."""
     compare = _load_compare_module()
