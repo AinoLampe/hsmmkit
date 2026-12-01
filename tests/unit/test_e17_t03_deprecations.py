@@ -146,6 +146,11 @@ def test_e17_t03_mcmc_extra_is_removed_for_0_5_0() -> None:
     ]
     assert "mcmc" not in extras
     assert any("hsmmkit[mcmc]" in row[0] and row[2] == "0.5.0" for row in _table_rows())
-    fragment = (ROOT / "changelog.d" / "E17-T03.removal.md").read_text(encoding="utf-8")
-    assert "mcmc" in fragment
-    assert re.search(r"bayes", fragment)
+    path = ROOT / "changelog.d" / "E17-T03.removal.md"  # consumed into CHANGELOG.md by the release commit
+    text = (
+        path.read_text(encoding="utf-8")
+        if path.is_file()
+        else (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    )
+    assert "mcmc" in text
+    assert re.search(r"bayes", text)
