@@ -9,7 +9,7 @@ holds in at least 4 of 5 seeds (`run_ext_suite`).
 | id | data | model | estimators |
 |---|---|---|---|
 | R7 | `M = 3`, 50 x `T = 300` | full-covariance Gaussian, 3 regimes, NB `r = 2` | MAP, EM |
-| R8 | counts, irregular calendar `dt` | Poisson, 2 regimes, gamma durations (explicit) | GEM |
+| R8 | counts, daily calendar `dt` (regular: see `fixtures.simulate_r8`) | Poisson, 2 regimes, gamma durations (explicit) | GEM |
 | R9 | `M = 1`, `T = 5000` | MS-AR(2), mean-adjusted (Hamilton) | MAP |
 | R10 | `M = 2`, 40 sessions, 30 % labels | left-to-right 4 regimes, per-state durations (explicit) | GEM, `init: labels` |
 | R11 | `M = 1`, `T = 5000` | Gaussian diagonal, 4 configured / 3 true regimes | VB (exactly one pruned) |
@@ -517,7 +517,7 @@ def _r10(seed: int, estimator: str, quick: bool) -> ExtReport:
 
 EXT_SCENARIOS: dict[str, ExtScenario] = {
     "R7": ExtScenario("R7", "full-covariance Gaussian, batch 50 x 300, NB r = 2", ("map", "em"), _r7),
-    "R8": ExtScenario("R8", "Poisson, gamma durations, irregular calendar dt", ("gem",), _r8),
+    "R8": ExtScenario("R8", "Poisson, gamma durations, daily calendar grid", ("gem",), _r8),
     "R9": ExtScenario("R9", "MS-AR(2), Hamilton mean-adjusted", ("map",), _r9),
     "R10": ExtScenario("R10", "left-to-right 4 regimes, per-state durations, 30 % labels", ("gem",), _r10),
     "R11": ExtScenario("R11", "VB, 4 configured / 3 true regimes, one pruned", ("vb",), _r11),

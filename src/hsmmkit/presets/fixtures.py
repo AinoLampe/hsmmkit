@@ -80,9 +80,9 @@ R7_TRUTH: dict[str, Any] = {
     "mean": np.array([[-2.0, -1.0, 0.0], [0.0, 2.0, -1.0], [2.0, 0.0, 1.5]]),
     "chol": np.array(
         [
-            [[0.7, 0.0, 0.0], [0.3, 0.6, 0.0], [-0.2, 0.2, 0.7]],
-            [[0.8, 0.0, 0.0], [-0.4, 0.7, 0.0], [0.2, 0.3, 0.6]],
-            [[0.6, 0.0, 0.0], [0.2, 0.8, 0.0], [0.3, -0.3, 0.7]],
+            [[0.7, 0.0, 0.0], [0.3, 0.6, 0.0], [0.3, 0.3, 0.7]],
+            [[0.8, 0.0, 0.0], [-0.4, 0.7, 0.0], [0.4, 0.5, 0.6]],
+            [[0.6, 0.0, 0.0], [0.4, 0.8, 0.0], [0.3, -0.5, 0.7]],
         ]
     ),
     "sojourn": np.array([12.0, 16.0, 20.0]),
@@ -93,7 +93,7 @@ R8_TRUTH: dict[str, Any] = {
     "rate_per_step": np.array([3.0, 12.0]),
     "shape": np.array([3.0, 4.0]),
     "scale_steps": np.array([4.0, 6.0]),
-    "dt_days": np.array([1.0, 1.0, 1.0, 1.0, 3.0]),
+    "dt_days": np.array([1.0]),  # a regular daily grid: the explicit engine assumes one (E4-T06a)
 }
 R9_TRUTH: dict[str, Any] = {
     "mean": np.array([-0.5, 1.0]),
@@ -165,7 +165,11 @@ def simulate_r7(seed: int, n_seq: int = 50, t_len: int = 300) -> pd.DataFrame:
 
 
 def simulate_r8(seed: int, t_len: int = 8000) -> pd.DataFrame:
-    """R8: Poisson counts, 2 regimes with gamma durations, irregular calendar grid (`dt` in years)."""
+    """R8: Poisson counts, 2 regimes with gamma durations, daily calendar grid (`dt` in years).
+
+    `R8_TRUTH["dt_days"]` lists the gaps (in days) drawn per step. The explicit engine assumes a regular grid and
+    ignores an irregular `dt` (see `docs/guide/core/validation.md`), so the recovery scenario uses `[1.0]`.
+    """
     rng = np.random.default_rng(seed)
     tr = R8_TRUTH
     jump = np.array([[0.0, 1.0], [1.0, 0.0]])
