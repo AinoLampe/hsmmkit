@@ -79,10 +79,43 @@ def test_e17_t03_warn_deprecated_registers_once() -> None:
 
 def test_e17_t03_no_deprecation_outlives_its_removal_version() -> None:
     """Every registered deprecation is removed in a version after the current one."""
-    current = parse_version(hsmmkit.__version__.split("+")[0].split("rc")[0])
+    current = parse_version(re.match(r"\d+\.\d+\.\d+", hsmmkit.__version__).group(0))  # type: ignore[union-attr]
     overdue = [d for d in DEPRECATIONS if parse_version(d.remove_in) <= current]
     assert not overdue, overdue
     assert deprecation.DEPRECATIONS is DEPRECATIONS
+
+
+def test_e17_t03_warning_points_at_the_caller_and_nested_classes_warn_once() -> None:
+    """`warn_deprecated` reports the call site; a deprecated subclass of a deprecated class warns once."""
+    before = len(DEPRECATIONS)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        warn_deprecated("x", "0.3.0", "0.5.0", "y", register=False)  # this line
+    assert caught[0].filename == __file__
+
+    @deprecated("0.3.0", "0.5.0", "NewA", name="A")
+    class A:
+        pass
+
+    @deprecated("0.3.0", "0.5.0", "NewB", name="B")
+    class B(A):
+        pass
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        B()
+    assert len(caught) == 1
+    assert caught[0].filename == __file__
+    DEPRECATIONS[before:] = []
+
+
+def test_e17_t03_every_registered_deprecation_has_a_table_row() -> None:
+    """A deprecation registered in the code must be listed in `docs/guide/deprecations.md` (same versions)."""
+    rows = {row[0].strip("`"): row for row in _table_rows()}
+    for entry in DEPRECATIONS:
+        assert entry.item in rows or any(entry.item in key for key in rows), entry.item
+        row = next(r for k, r in rows.items() if entry.item in k)
+        assert (row[1], row[2]) == (entry.since, entry.remove_in), entry
 
 
 def _table_rows() -> list[list[str]]:

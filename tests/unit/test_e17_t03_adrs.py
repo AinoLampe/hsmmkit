@@ -35,7 +35,7 @@ def test_e17_t03_part_ii_adrs_are_accepted_and_complete(number: str) -> None:
     """Accepted status, Context / Decision / Consequences sections and an `Implemented by` line of tickets."""
     path, text = _adr(number)
     assert text.startswith(f"# ADR-{number}"), path.name
-    assert "accepted" in _status(text), (path.name, _status(text))
+    assert re.search(r"(?<!not )\baccepted\b", _status(text)), (path.name, _status(text))
     for section in SECTIONS:
         assert re.search(rf"(?m)^## {section}s?\b", text), (path.name, section)
     implemented = re.search(r"(?m)^Implemented by:\s*(.+)$", text)

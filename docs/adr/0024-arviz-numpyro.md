@@ -18,7 +18,7 @@ candidates; ArviZ is the de-facto format for posterior draws, diagnostics (R-hat
   `ParamSpec` name; dims `(chain, draw, regime, series, ...)`), `sample_stats` (divergences, tree depth, energy)
   and `log_likelihood` (per sequence). ArviZ 0.x (`InferenceData`) and 1.x (`DataTree`) are both supported by
   `hsmmkit.interop.arviz`.
-- Both libraries live behind the `bayes` extra (`mcmc` is a deprecated alias until 0.5.0) and are imported lazily
+- Both libraries live behind the `bayes` extra (the `mcmc` alias was removed for 0.5.0, see `docs/guide/deprecations.md`) and are imported lazily
   with `optional_import(..., extra="bayes")`: selecting `method: mcmc` without them raises an `ImportError` that
   names the extra. This adds no runtime dependency.
 - Chains start from the MAP optimum plus Gaussian jitter, with keys `key_for(seed, PURPOSE_MCMC, chain)`: the same

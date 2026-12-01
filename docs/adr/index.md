@@ -32,5 +32,5 @@ Part II, or raised during implementation) are added by the tickets that need the
 | [0023](0023-endogenous-covariates.md) | Endogenous covariates as emission channels (accepted) |
 | [0024](0024-arviz-numpyro.md) | ArviZ as the Bayesian output format; NumPyro the only sampler backend in 0.x (accepted) |
 | [0025](0025-deprecation-policy.md) | Deprecation policy and semantic-versioning scope from 0.3.0: two-minor cycle, `DeprecationWarning`, table (accepted) |
-| [0026](0026-online-em.md) | Online EM: Cappé–Moulines recursion on the expanded engine, closed-form components, `kappa = 0.7` (accepted) |
+| [0026](0026-online-em.md) | Online EM: Cappé–Moulines recursion on the expanded engine, closed-form components, `kappa = 0.6` (accepted) |
 | [0027](0027-hdp-hsmm.md) | HDP-HSMM (weak limit): design spike, no-go before 0.5.0, go afterwards (accepted) |

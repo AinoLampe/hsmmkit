@@ -28,8 +28,9 @@ gives up part of that freedom from 0.3.0 on, in exchange for plug-ins that survi
    gets a row in `docs/guide/deprecations.md` (item, deprecated in, removed in, replacement) in the same change.
    A changelog fragment of kind `removal` accompanies the removal itself.
 5. **Enforcement.** `tests/unit/test_e17_t03_deprecations.py` fails when a registered deprecation is past its
-   removal version, when the removal version violates the two-minor rule, or when a row of the table does not
-   match the code (for the `mcmc` extra: the alias is absent from `pyproject.toml`).
+   removal version, when the removal version violates the two-minor rule, or when a registered deprecation has no row in
+   the table (or the row disagrees on the versions); for the `mcmc` extra it also checks that the alias is
+   absent from `pyproject.toml`.
 6. **Experimental areas** are named as such in their documentation (the factorial prototype) and are outside this
    policy.
 
@@ -37,5 +38,6 @@ gives up part of that freedom from 0.3.0 on, in exchange for plug-ins that survi
 
 - Plug-in authors can pin `hsmmkit>=0.y,<0.(y+1)` and rely on a warning one release ahead of every removal.
 - Maintainers pay for each deprecation twice (the shim and its test) and plan removals on the release calendar.
-- The `mcmc` extra (a pure alias of `bayes`, deprecated in 0.1.0) is removed in 0.5.0; the removal is already in
-  the tree, so the page and the extras table agree before the release is cut.
+- The `mcmc` extra (a pure alias of `bayes`, deprecated in 0.1.0 before this policy took effect) is removed in
+  0.5.0. By ticket decision (E17-T03) the removal is already in the tree, i.e. earlier than the table's removal
+  version for any 0.2.x-0.4.x release; it predates the policy and the alias carried no runtime signal.

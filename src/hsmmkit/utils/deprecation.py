@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import functools
 import re
+import threading
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from hsmmkit.utils.errors import ConfigError
 __all__ = ["DEPRECATIONS", "Deprecation", "deprecated", "parse_version", "warn_deprecated"]
 
 F = TypeVar("F", bound=Callable[..., Any])
+_IN_INIT = threading.local()
 _VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 
 
@@ -77,9 +79,7 @@ def warn_deprecated(
     entry = Deprecation(item, since, remove_in, alternative)
     if register and entry not in DEPRECATIONS:
         DEPRECATIONS.append(entry)
-    warnings.warn(
-        _message(item, since, remove_in, alternative), DeprecationWarning, stacklevel=stacklevel + 1
-    )
+    warnings.warn(_message(item, since, remove_in, alternative), DeprecationWarning, stacklevel=stacklevel)
 
 
 def deprecated(since: str, remove_in: str, alternative: str, *, name: str | None = None) -> Callable[[F], F]:
@@ -102,8 +102,15 @@ def deprecated(since: str, remove_in: str, alternative: str, *, name: str | None
 
             @functools.wraps(original_init)
             def init(self: Any, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401
-                warnings.warn(message, DeprecationWarning, stacklevel=2)
-                original_init(self, *args, **kwargs)
+                # a deprecated subclass of a deprecated class warns once, at the outermost constructor call
+                outer = not getattr(_IN_INIT, "active", False)
+                if outer:
+                    warnings.warn(message, DeprecationWarning, stacklevel=2)
+                _IN_INIT.active = True
+                try:
+                    original_init(self, *args, **kwargs)
+                finally:
+                    _IN_INIT.active = not outer
 
             target.__init__ = init
             return obj
