@@ -23,7 +23,7 @@ import dataclasses
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import jax
 import jax.numpy as jnp
@@ -70,6 +70,16 @@ class CVResult:
     scores: pd.DataFrame
     summary: pd.DataFrame
     extras: dict[str, pd.DataFrame] = field(default_factory=dict)
+
+    def to_pandas(self) -> pd.DataFrame:
+        """The long table of the result (`scores`; E16-T02)."""
+        return self.scores
+
+    def to_xarray(self) -> Any:  # noqa: ANN401
+        """`metrics (fold, horizon, metric)` as a `Dataset` (extra `xarray`; E16-T02)."""
+        from hsmmkit.interop.xarray import backtest_to_dataset
+
+        return backtest_to_dataset(self)
 
 
 def _sample_crps(
