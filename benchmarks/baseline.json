@@ -1,58 +1,75 @@
-[
-  {
-    "name": "test_e4_t03a_forward_time_budget",
-    "mean": 0.014179
+{
+  "runner": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "cores": 4,
+    "system": "Linux 6.18.44-fc-v1045",
+    "python": "3.13.18",
+    "machine": "x86_64"
   },
-  {
-    "name": "test_e4_t03b_forward_backward_time_budget",
-    "mean": 0.032408
-  },
-  {
-    "name": "test_e4_t06a_forward_backward_time_budget",
-    "mean": 1.415887
-  },
-  {
-    "name": "test_e4_t06a_loglik_time_budget",
-    "mean": 0.046845
-  },
-  {
-    "name": "test_e4_t07_expanded_forward_backward_budget",
-    "mean": 0.030714
-  },
-  {
-    "name": "test_e4_t07_expanded_viterbi_time",
-    "mean": 0.012805
-  },
-  {
-    "name": "test_e4_t07_explicit_forward_backward_budget",
-    "mean": 1.454095
-  },
-  {
-    "name": "test_e4_t07_explicit_viterbi_time",
-    "mean": 0.017012
-  },
-  {
-    "name": "test_e4_t07_parallel_scan_forward_backward_time",
-    "mean": 0.072979
-  },
-  {
-    "name": "test_e5_t02_lbfgs_fit_completes_within_budget",
-    "mean": 5.946142
-  },
-  {
-    "name": "test_e12_t01b_batched_forward_backward_time_budget",
-    "mean": 0.19989
-  },
-  {
-    "name": "test_e12_t02_batched_objective_value_and_grad",
-    "mean": 0.360005
-  },
-  {
-    "name": "test_e15_t01_update_time_budget",
-    "mean": 0.000158
-  },
-  {
-    "name": "test_e13_t02a_one_em_iteration_time_budget",
-    "mean": 0.132196
-  }
-]
+  "benchmarks": [
+    {
+      "name": "test_e12_t01b_batched_forward_backward_time_budget",
+      "mean": 0.124987
+    },
+    {
+      "name": "test_e12_t02_batched_objective_value_and_grad",
+      "mean": 0.317949
+    },
+    {
+      "name": "test_e13_t02a_one_em_iteration_time_budget",
+      "mean": 0.176114
+    },
+    {
+      "name": "test_e15_t01_update_time_budget",
+      "mean": 0.000168
+    },
+    {
+      "name": "test_e17_t03_explicit_dd_jumps_forward_backward",
+      "mean": 0.032835
+    },
+    {
+      "name": "test_e17_t03_fixed_lag_smoothed_at_l20",
+      "mean": 0.000159
+    },
+    {
+      "name": "test_e4_t03a_forward_time_budget",
+      "mean": 0.018398
+    },
+    {
+      "name": "test_e4_t03b_forward_backward_time_budget",
+      "mean": 0.039607
+    },
+    {
+      "name": "test_e4_t06a_forward_backward_time_budget",
+      "mean": 0.975863
+    },
+    {
+      "name": "test_e4_t06a_loglik_time_budget",
+      "mean": 0.063936
+    },
+    {
+      "name": "test_e4_t07_expanded_forward_backward_budget",
+      "mean": 0.039023
+    },
+    {
+      "name": "test_e4_t07_expanded_viterbi_time",
+      "mean": 0.018025
+    },
+    {
+      "name": "test_e4_t07_explicit_forward_backward_budget",
+      "mean": 1.011177
+    },
+    {
+      "name": "test_e4_t07_explicit_viterbi_time",
+      "mean": 0.021268
+    },
+    {
+      "name": "test_e4_t07_parallel_scan_forward_backward_time",
+      "mean": 0.056453
+    },
+    {
+      "name": "test_e5_t02_lbfgs_fit_completes_within_budget",
+      "mean": 4.899289
+    }
+  ]
+}

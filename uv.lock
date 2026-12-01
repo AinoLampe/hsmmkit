@@ -939,10 +939,6 @@ bayes = [
 gpu = [
     { name = "jax", extra = ["cuda12"] },
 ]
-mcmc = [
-    { name = "arviz" },
-    { name = "numpyro" },
-]
 plot = [
     { name = "matplotlib" },
 ]
@@ -983,7 +979,6 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "arviz", marker = "extra == 'bayes'", specifier = ">=0.21" },
-    { name = "arviz", marker = "extra == 'mcmc'", specifier = ">=0.21" },
     { name = "equinox", specifier = ">=0.13" },
     { name = "hsmmkit", extras = ["plot", "sklearn", "bayes", "xarray"], marker = "extra == 'all'" },
     { name = "jax", specifier = ">=0.11" },
@@ -992,7 +987,6 @@ requires-dist = [
     { name = "matplotlib", marker = "extra == 'plot'", specifier = ">=3.9" },
     { name = "numpy", specifier = ">=2.1" },
     { name = "numpyro", marker = "extra == 'bayes'", specifier = ">=0.20" },
-    { name = "numpyro", marker = "extra == 'mcmc'", specifier = ">=0.20" },
     { name = "optax", specifier = ">=0.2.8" },
     { name = "pandas", specifier = ">=2.2" },
     { name = "pyarrow", specifier = ">=25" },
@@ -1004,7 +998,7 @@ requires-dist = [
     { name = "typer", specifier = ">=0.15" },
     { name = "xarray", marker = "extra == 'xarray'", specifier = ">=2025.1" },
 ]
-provides-extras = ["gpu", "plot", "sklearn", "bayes", "mcmc", "xarray", "all"]
+provides-extras = ["gpu", "plot", "sklearn", "bayes", "xarray", "all"]
 
 [package.metadata.requires-dev]
 dev = [

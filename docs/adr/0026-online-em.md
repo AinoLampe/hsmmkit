@@ -2,6 +2,7 @@
 
 Status: accepted (E13-T08). Decision: **go** for E15-T05 with the Cappé–Moulines online EM on the
 **expanded engine**, closed-form components only, `kappa = 0.6` (amended in E15-T05; the spike's best value was 0.7).
+Implemented by: E13-T08, E15-T05.
 
 ## Context
 

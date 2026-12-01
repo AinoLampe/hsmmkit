@@ -41,3 +41,5 @@ repository is `hsmmkit`.
 ## Status
 
 accepted (E10-T08: `hsmmkit` extracted with history, 0.1.0)
+
+Implemented by: E10-T01, E10-T08, E10-T09.

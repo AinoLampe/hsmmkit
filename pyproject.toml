@@ -43,7 +43,6 @@ gpu = ["jax[cuda12]>=0.11"]
 plot = ["matplotlib>=3.9"]
 sklearn = ["scikit-learn>=1.6"]
 bayes = ["numpyro>=0.20", "arviz>=0.21"]
-mcmc = ["numpyro>=0.20", "arviz>=0.21"]  # deprecated alias of `bayes`, removed in 0.5.0 (docs/guide/deprecations.md)
 xarray = ["xarray>=2025.1"]
 all = ["hsmmkit[plot,sklearn,bayes,xarray]"]
 

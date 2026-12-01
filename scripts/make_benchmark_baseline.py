@@ -3,6 +3,9 @@
 Usage:
     uv run python scripts/make_benchmark_baseline.py bench1.json bench2.json bench3.json
 
+The file is `{"runner": {...hardware of the first run...}, "benchmarks": [{"name", "mean"}, ...]}`; the
+runner block comes from the `machine_info` of the pytest-benchmark files (CPU, core count, Python, system).
+
 The baseline entry of a benchmark is the mean over the files of its mean time. Use files produced by the
 CI runner (the nightly `benchmark` job uploads `bench.json`): `compare_benchmarks.py` gates a >30 %
 slowdown, which only means something when baseline and current run share hardware.
@@ -27,12 +30,27 @@ def build(paths: list[Path]) -> list[dict[str, object]]:
     return [{"name": n, "mean": round(statistics.fmean(m[n] for m in per_file), 6)} for n in names]
 
 
+def runner_of(path: Path) -> dict[str, object]:
+    """The hardware description of a pytest-benchmark file (`machine_info`), reduced to stable fields."""
+    info = json.loads(path.read_text()).get("machine_info", {})
+    cpu = info.get("cpu", {})
+    return {
+        "cpu": cpu.get("brand_raw") or info.get("processor") or "unknown",
+        "cores": cpu.get("count"),
+        "system": f"{info.get('system', '?')} {info.get('release', '')}".strip(),
+        "python": info.get("python_version"),
+        "machine": info.get("machine"),
+    }
+
+
 def main(argv: list[str]) -> int:
     """Write the baseline from the given files."""
     if not argv:
         print(__doc__, file=sys.stderr)
         return 2
-    TARGET.write_text(json.dumps(build([Path(a) for a in argv]), indent=2) + "\n", encoding="utf-8")
+    paths = [Path(a) for a in argv]
+    document = {"runner": runner_of(paths[0]), "benchmarks": build(paths)}
+    TARGET.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
     return 0
 
 
