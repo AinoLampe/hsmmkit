@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -30,7 +31,10 @@ def test_e10_t08_metadata_names_hsmmkit() -> None:
     """Distribution metadata and console script are named hsmmkit."""
     meta = md.metadata("hsmmkit")
     assert meta["Name"] == "hsmmkit"
-    assert meta["Version"] == "0.1.0"
+    assert (
+        meta["Version"]
+        == tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    )
     assert not any("regimekit" in r.lower() for r in (md.requires("hsmmkit") or []))
     scripts = {
         e.name for e in md.entry_points(group="console_scripts") if e.dist and e.dist.name == "hsmmkit"

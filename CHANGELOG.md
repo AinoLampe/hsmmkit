@@ -5,9 +5,7 @@ Release notes are collected from `changelog.d/` fragments by [towncrier](https:/
 
 <!-- towncrier release notes start -->
 
-## 0.5.0 (unreleased)
-
-Preview of the 0.5.0 release notes (E17-T04), generated with `towncrier build --draft`; it summarizes the milestones 0.2.0 to 0.5.0 of Part II. The release page is `docs/releases/0.5.0.md`. The release commit replaces this preview by the real `towncrier build` section.
+## 0.5.0 (2026-12-02)
 
 ### Features
 
@@ -59,6 +57,7 @@ Preview of the 0.5.0 release notes (E17-T04), generated with `towncrier build --
 ### Documentation
 
 - E17-T01: Documentation restructure: getting started (quickstart on the segmentation preset, concepts), core guide pages (clocks, families, durations and topology, sequences), extending pages (sources, clocks, metrics, presets, stability policy, case study), Part II math pages with symbol tables, generated families table and CLI reference, API pages for selection, online, interop, plot and plug-ins, requirement-coverage and link checks.
+- E17-T04: Release preparation for 0.5.0: release checklist page, roadmap page and a changelog preview.
 - E13-T08: ADR-0026 (online EM): Cappé–Moulines recursion on the expanded engine for closed-form components, `kappa = 0.7`, state layout and reproducibility rules; prototype in `spikes/online_em.py` (spike only, no package code).
 
 ### Removals
@@ -82,9 +81,6 @@ Preview of the 0.5.0 release notes (E17-T04), generated with `towncrier build --
 - E10-T07a: `rollvol_kmeans` is `rolling_kmeans` (the old name stays a finance alias; the restarts column `init_strategy` is `init_method`). `run_backtest(cfg, data_loader, seed, hooks)` with the `OriginHook` protocol; `BacktestResult.strategy` is `extras["strategy"]`; strategies, strategy metrics and the strategy report section moved to `regimekit.finance` (`StrategyHook`, `strategy_frame`). Metrics declare their ranking direction (`better`). Bundle version 2: `provenance.json`, `extensions/<name>.json`, `package`/`extensions` in the manifest, no `profile`; version-1 bundles still load. `write_simulation(values=...)`; the `Preparer` and everything else is unchanged.
 - E10-T07b: The CLI is an app factory (`regimekit.cli.app.build_app`): the core ships `regimekit-core` (no `fetch`), the finance app `regimekit` (`regimekit.finance.cli`) adds `fetch` and maps `ProviderError` to exit code 5 (`regimekit.cli.app.EXIT_CODES`, `register_exit_code`). `regimekit.project.Project` is domain-neutral (`load_data`); `regimekit.finance.project.FinanceProject` adds `fetch`, the strategy hook and the bundle extension; `regimekit.Project` stays the finance facade. `ProviderError` moved to `regimekit.finance.errors` and subclasses `DataError`. `SimResult.returns`, `ForecastPaths.returns` and `SimulationOutput.returns` are `values`. Both neutral-name allow-lists are gone.
 - E10-T08: Extracted from `RegimeDetectionAndForecast` with history and renamed: package, distribution and console script `hsmmkit`, `HsmmkitError`, `HSMMKIT_TYPECHECK`, `HSMMKIT_RECOVERY_T`, bundle suffix `.hsmm`; nightly `downstream` job; ADR-0014 accepted.
-
-
-
 
 ## hsmmkit 0.1.0 (unreleased)
 

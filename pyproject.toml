@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hsmmkit"
-version = "0.1.0"
+version = "0.5.0"
 description = "Domain-neutral JAX framework for hidden semi-Markov models: regime detection, durations and probabilistic forecasting."
 readme = "README.md"
 requires-python = ">=3.13"
