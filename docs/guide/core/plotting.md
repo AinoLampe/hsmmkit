@@ -42,5 +42,5 @@ For a batch, pass the list of `PosteriorResult`s that `decode` returns and selec
 ## Image tests
 
 `tests/unit/test_e16_t03_images.py` compares every helper's image with a baseline in `tests/images/`
-(`matplotlib.testing.compare.compare_images`, tolerance 10). Baselines change only through
+(`matplotlib.testing.compare.compare_images`, tolerance 10). The images show the marks only (axes off): text renders differently across platforms and freetype builds, the marks do not. Baselines change only through
 `PYTHONPATH=. uv run python scripts/regen_plot_baselines.py`; review the PNG diff before committing.

@@ -101,8 +101,9 @@ def render_all(out_dir: Path, work_dir: Path) -> list[str]:
     }
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, job in jobs.items():
-        fig, ax = plt.subplots(figsize=(6, 3))
+        fig, ax = plt.subplots(figsize=(6, 3), layout="constrained")
         job(ax)
-        fig.savefig(out_dir / f"{name}.png", dpi=80, bbox_inches="tight")
+        ax.set_axis_off()  # marks only: tick labels render differently across platforms and freetype builds
+        fig.savefig(out_dir / f"{name}.png", dpi=80)  # a fixed canvas: sizes never depend on font metrics
         plt.close(fig)
     return list(jobs)
