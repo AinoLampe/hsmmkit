@@ -119,7 +119,7 @@ def with_default_priors(spec: ModelSpec) -> ModelSpec:
 
 
 def _versions() -> dict[str, str]:
-    import numpyro  # type: ignore[import-untyped]
+    import numpyro
 
     az = optional_import("arviz", extra="bayes")
     return {"numpyro": numpyro.__version__, "arviz": str(az.__version__), "jax": jax.__version__}

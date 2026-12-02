@@ -110,6 +110,7 @@ jobs:
       - name: Discovery and the contract suite of the plug-in
         run: |
           /tmp/plugin-venv/bin/hsmmkit plugins list --kind emission | grep vonmises
+          cd "$RUNNER_TEMP"   # outside the checkout: its tests/conftest.py needs the dev dependencies
           /tmp/plugin-venv/bin/python -m pytest --pyargs hsmmkit_vonmises -q -p no:cacheprovider
       - name: A configuration with the plug-in family runs fit and decode
         run: |
