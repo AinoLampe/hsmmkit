@@ -15,6 +15,6 @@ decision or ticket that records its current state.
 | **Explicit-engine online filtering** | The online filter needs the expanded engine; a filter over `(regime, elapsed)` states would bring alerts and fixed-lag smoothing to explicit models. The explicit engine also assumes a regular grid (ADR-0007) | `docs/guide/core/online.md` |
 | **Calendar clock units** | The `calendar` clock counts years of 365.25 days; clocks with other year conventions are registered by applications. A day-based clock unit is under consideration (Part II section 19, item 20) | [clocks](guide/core/clocks.md) |
 | **A `polars` source** | A plug-in example for the source protocol; no core dependency is planned | [sources](guide/extending/sources.md) |
-| **Predictive checks for explicit models with covariates** | The one-step predictive distribution (PIT, pseudo-residuals) of the explicit engine covers constant jumps and durations; left-censoring, covariates and duration-dependent jumps are open | [model adequacy](guide/core/adequacy.md) |
+| **Predictive checks for explicit models with covariates** | The one-step predictive distribution (PIT, pseudo-residuals) of the explicit engine covers constant jumps and durations; left-censoring, covariates and duration-dependent jumps are open (ticket E18-T01) | [model adequacy](guide/core/adequacy.md) |
 
 See also the [deprecations](guide/deprecations.md) and the [release notes](releases/0.5.0.md).
