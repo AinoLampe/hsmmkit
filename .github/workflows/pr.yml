@@ -32,7 +32,9 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --all-groups
+      # the optional integrations are part of the package: their code and tests count towards the coverage gate
+      # (`all` = plot, sklearn, bayes, xarray; not `gpu`, which pulls the CUDA wheels)
+      - run: uv sync --all-groups --extra all
       - run: uv run nox -s tests
       - uses: actions/upload-artifact@v4
         if: always()
