@@ -47,7 +47,11 @@ def tests(session: nox.Session) -> None:
 
 @nox.session
 def recovery(session: nox.Session) -> None:
-    """Full parameter-recovery suite (slow: six scenarios, ~4 h on a laptop; the weekly CI job)."""
+    """Full slow suite (recovery scenarios and long integration tests; the weekly CI job).
+
+    Extra arguments after ``--`` go to pytest (paths, ``-k``, ``--ignore``); the weekly workflow uses them to
+    split the suite over a job matrix, because one GitHub-hosted job is cut off after six hours.
+    """
     env = dict(os.environ, HSMMKIT_TYPECHECK="1", JAX_PLATFORMS="cpu")
     session.run(
         "uv",
@@ -56,6 +60,7 @@ def recovery(session: nox.Session) -> None:
         "-m",
         "slow",
         "--ignore=tests/recovery/test_e5_t05a_recovery_smoke.py",
+        *session.posargs,
         env=env,
         external=True,
     )

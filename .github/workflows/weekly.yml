@@ -1,14 +1,41 @@
 name: Weekly
 
+# The full slow suite does not fit into one GitHub-hosted job (hard limit of six hours), so it runs as a matrix:
+# one job per Part I recovery scenario, the long bootstrap tests, and everything else. `fail-fast` is off so that
+# one failing group does not hide the result of the others. Together the groups equal `nox -s recovery`.
+
 on:
   schedule:
     - cron: "0 1 * * 0"
   workflow_dispatch: {}
 
 jobs:
-  recovery-full:
+  slow:
+    name: slow (${{ matrix.group }})
     runs-on: ubuntu-latest
-    timeout-minutes: 480
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: scenario duration_covariates
+            args: "tests/recovery/test_e5_t05a_recovery.py -k duration_covariates"
+          - group: scenario explicit_gamma
+            args: "tests/recovery/test_e5_t05a_recovery.py -k explicit_gamma"
+          - group: scenario fixed_drift
+            args: "tests/recovery/test_e5_t05a_recovery.py -k fixed_drift"
+          - group: scenario gbm_negbin
+            args: "tests/recovery/test_e5_t05a_recovery.py -k gbm_negbin"
+          - group: scenario order2
+            args: "tests/recovery/test_e5_t05a_recovery.py -k order2"
+          - group: scenario transition_covariates
+            args: "tests/recovery/test_e5_t05a_recovery.py -k transition_covariates"
+          - group: bootstrap standard errors
+            args: "tests/integration/test_e14_t04_bootstrap.py -k se_matches"
+          - group: bootstrap likelihood-ratio
+            args: "tests/integration/test_e14_t04_bootstrap.py -k lrt"
+          - group: rest
+            args: "--ignore=tests/recovery/test_e5_t05a_recovery.py --ignore=tests/integration/test_e14_t04_bootstrap.py"
     env:
       HSMMKIT_TYPECHECK: "1"
       JAX_PLATFORMS: cpu
@@ -18,10 +45,12 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --all-groups
-      - run: uv run nox -s recovery
+      # `--extra all` so that the sampler (bayes) and interop tests run instead of being skipped
+      - run: uv sync --all-groups --extra all
+      - run: uv run nox -s recovery -- ${{ matrix.args }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: recovery-reports
+          name: recovery-reports-${{ strategy.job-index }}
           path: runs/recovery/
+          if-no-files-found: ignore

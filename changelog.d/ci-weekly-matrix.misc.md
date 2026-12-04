@@ -1,0 +1,1 @@
+The weekly workflow runs the slow suite as a job matrix (one job per recovery scenario, the bootstrap tests, the rest) because a single hosted job is cut off after six hours; `nox -s recovery` takes pytest arguments after `--`.
