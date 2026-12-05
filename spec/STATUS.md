@@ -141,7 +141,7 @@ Extracted from `RegimeDetectionAndForecast` at the E10-T07b merge commit `425285
   E4-T03a/b commits).
 
 ## Needs CI / network / GPU
-- E17-T04 (owner): follow the maintainer steps of `docs/releases/0.5.0.md` (trusted publisher, tag `v0.5.0` — the release commit with the version bump and `towncrier build` is done — staged-recipes PR, fill in the CI-run links); the `regimekit` 0.5.0 release (E17-T05) is in the other repository.
+- E17-T04 (owner): follow the maintainer steps of `docs/releases/0.5.0.md` (trusted publisher, conda-forge staged-recipes PR (`v0.5.0` is tagged and on PyPI; the release commit is done) — staged-recipes PR, fill in the CI-run links); the `regimekit` 0.5.0 release (E17-T05) is in the other repository.
 - E17-T03: regenerate `benchmarks/baseline.json` from the nightly runner's `bench.json` artifacts (the committed one comes from a 4-vCPU container); the nightly `benchmark` job compares against it.
 - E17-T02 (owner actions, nothing was published or tagged): create the `hsmmkit` projects on PyPI and TestPyPI with a trusted publisher for this repository and `release.yml` (environments `pypi`, `testpypi`; reviewers on `pypi`); push a release-candidate tag to exercise AC1; run `smoke-install.yml` once (AC2: Linux green, macOS informational); set `version` and `sha256` in `recipe/meta.yaml`, lint/build it with conda-smithy and open the staged-recipes pull request (AC3; the feedstock merge is E17-T04). `conda` was not available here, the recipe is unbuilt.
 - E16-T05: the `tutorials` jobs (nightly, and on PRs touching tutorials/presets) have not run on a runner; locally `uv run nox -s tutorials` ran both scripts (timings in Measurements).
