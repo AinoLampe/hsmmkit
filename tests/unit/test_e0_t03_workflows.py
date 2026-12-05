@@ -66,13 +66,29 @@ def test_e0_t03_nightly_recovery_job_runs_only_the_smoke_session() -> None:
 
 
 def test_e0_t03_weekly_workflow_runs_the_full_recovery_suite() -> None:
-    """`weekly.yml` is scheduled, dispatchable and runs `nox -s recovery` (six scenarios at T=20000)."""
+    """`weekly.yml` is scheduled, dispatchable and runs `nox -s recovery` as a matrix of jobs.
+
+    One hosted job is cut off after six hours, so each job must fit below that limit, and the matrix has to
+    contain every Part I recovery scenario.
+    """
     doc = _load("weekly.yml")
     assert doc["on"]["schedule"][0]["cron"]
     assert "workflow_dispatch" in doc["on"]
-    steps = doc["jobs"]["recovery-full"]["steps"]
-    assert any(step.get("run") == "uv run nox -s recovery" for step in steps)
-    assert doc["jobs"]["recovery-full"]["timeout-minutes"] >= 360
+    job = doc["jobs"]["slow"]
+    steps = job["steps"]
+    assert any(str(step.get("run", "")).startswith("uv run nox -s recovery") for step in steps)
+    assert job["timeout-minutes"] <= 360
+    assert job["strategy"]["fail-fast"] is False
+    args = " ".join(entry["args"] for entry in job["strategy"]["matrix"]["include"])
+    for scenario in (
+        "duration_covariates",
+        "explicit_gamma",
+        "fixed_drift",
+        "gbm_negbin",
+        "order2",
+        "transition_covariates",
+    ):
+        assert scenario in args
     uploads = [s for s in steps if s.get("uses", "").startswith("actions/upload-artifact")]
     assert uploads
     assert "runs/recovery" in uploads[0]["with"]["path"]
