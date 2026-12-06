@@ -80,13 +80,18 @@ def test_e17_t02_recipe_run_requirements_match_pyproject() -> None:
     recipe = (ROOT / "recipe" / "meta.yaml").read_text(encoding="utf-8")
     block = re.search(r"^  run:\n((?:    - .*\n)+)", recipe, re.MULTILINE)
     assert block is not None
-    run = {line.strip()[2:].split(" ")[0] for line in block.group(1).splitlines()} - {"python", "jaxlib"}
+    run = {line.strip()[2:].split(" ")[0] for line in block.group(1).splitlines()} - {
+        "python",
+        "jaxlib",
+        "__unix",
+    }
     deps = {re.split(r"[<>=\[ ]", d)[0] for d in _project()["dependencies"]}  # type: ignore[attr-defined]
     assert run == {d.lower() for d in deps}
     assert "noarch: python" in recipe
     assert "python {{ python_min }}" in recipe
     assert "hsmmkit = hsmmkit.cli.app:main" in recipe
     assert "run_constrained:" in recipe
+    assert "- __unix" in recipe  # conda-forge has no jaxlib for win-64
 
 
 def test_e17_t02_smoke_script_checks_lazy_extras_and_the_selftest() -> None:

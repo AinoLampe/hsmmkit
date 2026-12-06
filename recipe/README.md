@@ -24,6 +24,9 @@ E17-T04.
   or `... numpyro arviz` for sampling. The GPU extra (`jax[cuda12]`) is a `pip` install of CUDA wheels and has no
   conda equivalent here.
 * **Python >= 3.13** as in `pyproject.toml`.
+* **No Windows package.** conda-forge has no `jaxlib` for win-64, so the solver cannot build the environment there.
+  The recipe states `__unix` as a run requirement (the conda-forge idiom for a noarch package that is not
+  installable on Windows). Windows users install with `pip` (CPU wheels of `jax`) or use WSL2.
 
 ## Release plumbing
 

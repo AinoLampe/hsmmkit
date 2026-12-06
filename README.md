@@ -10,7 +10,7 @@ variational Bayes, MCMC).
 pip install hsmmkit                       # core (CPU)
 pip install "hsmmkit[plot,sklearn,xarray]"   # optional integrations
 pip install "hsmmkit[bayes]"              # NumPyro / ArviZ sampling
-conda install -c conda-forge hsmmkit      # once the conda-forge feedstock exists
+conda install -c conda-forge hsmmkit      # Linux and macOS, once the feedstock exists; Windows: pip or WSL2
 ```
 
 ```bash

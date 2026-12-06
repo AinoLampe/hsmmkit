@@ -26,6 +26,8 @@ requirements:
     - hatchling
     - pip
   run:
+    # jaxlib has no win-64 build on conda-forge, so the package is installable on Linux and macOS only
+    - __unix
     - python >={{ python_min }}
     - jax >=0.11
     - jaxlib >=0.11
