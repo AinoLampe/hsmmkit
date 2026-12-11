@@ -105,6 +105,7 @@ Extracted from `RegimeDetectionAndForecast` at the E10-T07b merge commit `425285
 - E16-T04: the ticket says the scaffold uses `copier` (dev extra `scaffold`); implemented with plain `{{var}}` substitution (ADR-0017 item 6) to avoid a new dependency. Ticket text not edited.
 
 ## Findings for the owner
+- Owner decision (2026-12-11): the nightly `downstream` job (RegimeDetectionAndForecast suite against this HEAD, CLAUDE.md §0 / Part II overview §10) was removed from `nightly.yml`; the library pipelines no longer depend on an application repository. `regimekit` should run its suite against `hsmmkit` main in its own pipeline. Overview invariant 10 (§5.8) and CLAUDE.md §0 "Downstream" still describe the old gate and need the owner to amend them (not edited here).
 - E11-T05 (recovery seeds): the AC2 recovery test (`tests/recovery/test_e11_t05_msar2.py`) first ran on seeds 0-4 and met the regime-mean category (2 SE) in only 3 of 5 seeds (the regime-1 mean was 3.5 SE off in seed 0). A calibration run on twelve other seeds gave standardized errors (mean, AR coefficients) with standard deviation 0.87-1.25 and no bias, so the Hessian SEs and the estimator are sound and the misses were sampling chance (a 2-SE check misses ~5 % of coordinates by design). The test now uses the fixed seeds 100-104 (documented in the test); no tolerance, sample size or rule was changed. This is the same situation as Part I overview §9 (measure, then fix the setup); please confirm you are happy with a seed choice made after seeing the result.
 
 ## Follow-ups
