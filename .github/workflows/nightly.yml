@@ -105,9 +105,14 @@ jobs:
           if [ -n "$number" ]; then
             gh issue comment "$number" --body "$body"
           else
-            gh label create downstream --force >/dev/null 2>&1 || true
-            gh issue create --title "$title" --body "$body" --label downstream
+            # The label may be missing and the token may not be allowed to create it: file the issue anyway.
+            if gh label create downstream --force >/dev/null 2>&1; then
+              gh issue create --title "$title" --body "$body" --label downstream
+            else
+              gh issue create --title "$title" --body "$body"
+            fi
           fi
+        continue-on-error: true   # reporting must not mask the real verdict, given by the next step
       - name: Fail the job when the downstream suite failed
         if: steps.suite.outcome == 'failure'
         run: exit 1
