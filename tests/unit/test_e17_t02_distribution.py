@@ -76,22 +76,24 @@ def test_e17_t02_smoke_install_matrix_covers_the_variants_and_platforms() -> Non
 
 
 def test_e17_t02_recipe_run_requirements_match_pyproject() -> None:
-    """The conda recipe's `run` requirements are the project dependencies (names and minimum versions)."""
-    recipe = (ROOT / "recipe" / "meta.yaml").read_text(encoding="utf-8")
-    block = re.search(r"^  run:\n((?:    - .*\n)+)", recipe, re.MULTILINE)
-    assert block is not None
-    run = {line.strip()[2:].split(" ")[0] for line in block.group(1).splitlines()} - {
-        "python",
-        "jaxlib",
-        "__unix",
-    }
+    """The conda recipe (v1 format) lists the project dependencies as `run` requirements."""
+    import yaml
+
+    assert not (ROOT / "recipe" / "meta.yaml").exists(), "conda-forge asks for the v1 format (recipe.yaml)"
+    recipe = yaml.safe_load((ROOT / "recipe" / "recipe.yaml").read_text(encoding="utf-8"))
+    assert recipe["schema_version"] == 1
+    run = {str(item).split(" ")[0] for item in recipe["requirements"]["run"]} - {"python", "jaxlib", "__unix"}
     deps = {re.split(r"[<>=\[ ]", d)[0] for d in _project()["dependencies"]}  # type: ignore[attr-defined]
     assert run == {d.lower() for d in deps}
-    assert "noarch: python" in recipe
-    assert "python {{ python_min }}" in recipe
-    assert "hsmmkit = hsmmkit.cli.app:main" in recipe
-    assert "run_constrained:" in recipe
-    assert "- __unix" in recipe  # conda-forge has no jaxlib for win-64
+    assert recipe["build"]["noarch"] == "python"
+    assert "hatchling" in recipe["requirements"]["host"]
+    assert "hsmmkit = hsmmkit.cli.app:main" in recipe["build"]["python"]["entry_points"]
+    assert recipe["requirements"]["run_constraints"]
+    assert "__unix" in recipe["requirements"]["run"]  # conda-forge has no jaxlib for win-64
+    assert recipe["tests"][0]["python"]["pip_check"] is True
+    version = _project()["version"]  # type: ignore[index]
+    assert recipe["context"]["version"] == version
+    assert re.fullmatch(r"[0-9a-f]{64}", recipe["source"]["sha256"])
 
 
 def test_e17_t02_smoke_script_checks_lazy_extras_and_the_selftest() -> None:
