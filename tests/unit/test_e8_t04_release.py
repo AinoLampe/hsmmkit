@@ -45,7 +45,7 @@ def test_e8_t04_release_workflow_checks_the_tag_against_the_package_version() ->
 
 
 def test_e8_t04_nightly_does_not_depend_on_an_application_repository() -> None:
-    """The finance tutorial moved to `regimekit` (E10-T08); the nightly no longer runs `downstream` (owner decision)."""
+    """The nightly no longer runs a `downstream` job against an application repository (owner decision)."""
     jobs = _workflow("nightly.yml")["jobs"]
     assert "examples" not in jobs
     assert "downstream" not in jobs
