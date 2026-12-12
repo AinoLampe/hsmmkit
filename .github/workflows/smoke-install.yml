@@ -91,6 +91,9 @@ jobs:
 
   macos:
     needs: wheel
+    # Best effort: not run nightly. A hosted macOS runner that is not acquired is reported as a cancelled
+    # job, which fails the whole run whatever `continue-on-error` says. Tags and manual runs still cover it.
+    if: github.event_name != 'schedule'
     runs-on: macos-latest
     continue-on-error: true   # best effort: failures are reported, not blocking
     strategy:
