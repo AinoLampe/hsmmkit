@@ -44,12 +44,12 @@ def test_e8_t04_release_workflow_checks_the_tag_against_the_package_version() ->
     assert "github.ref_name" in checks[0]["run"]
 
 
-def test_e8_t04_nightly_runs_the_downstream_job() -> None:
-    """The finance tutorial notebook moved to `regimekit` (E10-T08); the nightly runs `downstream` instead."""
+def test_e8_t04_nightly_does_not_depend_on_an_application_repository() -> None:
+    """The nightly no longer runs a `downstream` job against an application repository (owner decision)."""
     jobs = _workflow("nightly.yml")["jobs"]
     assert "examples" not in jobs
-    steps = jobs["downstream"]["steps"]
-    assert any("RegimeDetectionAndForecast" in str(s.get("with", {})) for s in steps)
+    assert "downstream" not in jobs
+    assert "RegimeDetectionAndForecast" not in str(jobs)
 
 
 def test_e8_t04_semantic_release_is_configured_for_zero_ver_conventional_commits() -> None:
