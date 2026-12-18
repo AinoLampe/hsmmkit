@@ -166,12 +166,12 @@ global option `--out DIR`, which goes **before** the command: `hsmmkit --out run
 from hsmmkit import Project
 
 project = Project.from_yaml("two_regime_gaussian.yaml", {"project.seed": 7})
-data = project.load_data()            # PreparedDataset: 1500 rows
-fit = project.fit(data)               # FitResult (MAP)
-post = project.decode(fit, data)      # PosteriorResult
-fc = project.forecast(fit, data, horizon=5, n_sim=200)   # ForecastResult
-project.save(fit, "runs/two_regime.hsmm", data)          # bundle
-fit2 = Project.load("runs/two_regime.hsmm")              # FitResult, no data needed
+data = project.load_data()  # PreparedDataset: 1500 rows
+fit = project.fit(data)  # FitResult (MAP)
+post = project.decode(fit, data)  # PosteriorResult
+fc = project.forecast(fit, data, horizon=5, n_sim=200)  # ForecastResult
+project.save(fit, "runs/two_regime.hsmm", data)  # bundle
+fit2 = Project.load("runs/two_regime.hsmm")  # FitResult, no data needed
 ```
 
 Verified outputs of this run: `fit.loglik` 4616.32 (converged), `post.filtered` shape `(1500, 2)`, `post.viterbi`
@@ -194,9 +194,9 @@ os.chdir("work")
 project = Project.from_yaml(
     "segmentation_gaussian_ltr.yaml", {"estimation.restarts": 1, "estimation.max_iter": 15}
 )
-batch = project.load_batch()                 # SequenceBatch: 50 sequences
-fit = project.fit(batch)                     # GEM on the explicit engine
-posts = decode(fit, batch, samples=100)      # one PosteriorResult per sequence
+batch = project.load_batch()  # SequenceBatch: 50 sequences
+fit = project.fit(batch)  # GEM on the explicit engine
+posts = decode(fit, batch, samples=100)  # one PosteriorResult per sequence
 ```
 
 Verified: 50 sequences, `fit.estimator == "gem"`, converged, 50 posteriors. The guide's plotting calls (§17.4) work on
@@ -960,7 +960,7 @@ from hsmmkit.utils.errors import ConfigError, DataError, NumericalError, Persist
 try:
     fit = project.fit(data)
 except NumericalError as err:
-    print(err)          # message names the restart table to check
+    print(err)  # message names the restart table to check
 ```
 
 ---
@@ -1353,11 +1353,11 @@ are few and parameters often sit near a boundary. The parametric bootstrap repla
 from hsmmkit.selection import bootstrap_se, bootstrap_lrt
 
 res = bootstrap_se(fit, data, R=200, seed=0)
-res.table          # parameter, index, estimate, se, lower, upper, hessian_se, ratio
-res.n_failed       # refits that failed or did not converge
+res.table  # parameter, index, estimate, se, lower, upper, hessian_se, ratio
+res.n_failed  # refits that failed or did not converge
 
 lrt = bootstrap_lrt(fit_n2, fit_n3, data, R=99, seed=0)
-lrt.statistic, lrt.p_value     # p = (1 + #{D_r >= D}) / (R + 1)
+lrt.statistic, lrt.p_value  # p = (1 + #{D_r >= D}) / (R + 1)
 ```
 
 `bootstrap_se` simulates `R` datasets with the same lengths, steps and covariate paths from the fitted parameters, and
@@ -1408,7 +1408,7 @@ on the decoded test data.
 ```python
 from hsmmkit.selection import pseudo_residuals, ppc
 
-res = pseudo_residuals(fit, data)     # res.table, res.qq
+res = pseudo_residuals(fit, data)  # res.table, res.qq
 chk = ppc(fit, data, R=200, seed=0, statistics=("acf_abs", "sojourn_mean", "kurtosis"))
 ```
 
@@ -1453,12 +1453,12 @@ arithmetic as the offline forward pass.
 ```python
 from hsmmkit.online import ExpandedOnlineFilter, load_state, save_state
 
-filt = ExpandedOnlineFilter(fit)            # fit: an expanded-engine FitResult
-state = filt.start(history)                 # warm start from prepared history
-for y, dt, z in stream:                     # y: (M,), NaN = not observed; z: lagged covariate rows
-    state, filtered = filt.update(state, y, dt, z)     # filtered: (N,)
+filt = ExpandedOnlineFilter(fit)  # fit: an expanded-engine FitResult
+state = filt.start(history)  # warm start from prepared history
+for y, dt, z in stream:  # y: (M,), NaN = not observed; z: lagged covariate rows
+    state, filtered = filt.update(state, y, dt, z)  # filtered: (N,)
 save_state(state, "run/state")
-state = load_state("run/state", fit)        # PersistenceError if the state belongs to another fit
+state = load_state("run/state", fit)  # PersistenceError if the state belongs to another fit
 ```
 
 * **Equality with offline results.** The streaming step is the same code as the offline forward pass, so the filtered
@@ -1523,11 +1523,12 @@ any dropped component. `OnlineSession.snapshot_fit()` returns the current parame
 ### 16.5 The streaming session
 
 ```python
-session = project.online(fit)                       # OnlineSession
-for row in rows:                                    # dict-like rows with the observation columns
-    out = session.push(row)                         # {"t", "time", "filtered", "smoothed_lag", "events"}
-frame_out = session.push_many(df)                   # DataFrame: t, time, filtered_<i>, n_events
-session.save("run/state"); session.load("run/state")
+session = project.online(fit)  # OnlineSession
+for row in rows:  # dict-like rows with the observation columns
+    out = session.push(row)  # {"t", "time", "filtered", "smoothed_lag", "events"}
+frame_out = session.push_many(df)  # DataFrame: t, time, filtered_<i>, n_events
+session.save("run/state")
+session.load("run/state")
 session.forecast(horizon)
 ```
 
@@ -1543,12 +1544,13 @@ dated by row: leading rows without a covariate value are skipped, as the offline
 ```python
 from hsmmkit.interop.sklearn import HSMM
 
-model = HSMM(n_states=3, emission="gaussian", duration="negbin", r=3, random_state=0,
-             **{"estimation.restarts": 4})
-model.fit(X, lengths=[300, 450, 250])      # X: (sum T_b, M); lengths keyword-only
-model.predict(X, [300, 450, 250])          # Viterbi regimes
-model.predict_proba(X, filtered=True)      # smoothed by default
-model.score(X)                             # total log-likelihood (GridSearchCV default scorer)
+model = HSMM(
+    n_states=3, emission="gaussian", duration="negbin", r=3, random_state=0, **{"estimation.restarts": 4}
+)
+model.fit(X, lengths=[300, 450, 250])  # X: (sum T_b, M); lengths keyword-only
+model.predict(X, [300, 450, 250])  # Viterbi regimes
+model.predict_proba(X, filtered=True)  # smoothed by default
+model.score(X)  # total log-likelihood (GridSearchCV default scorer)
 ```
 
 The estimator follows scikit-learn conventions (`clone`, `GridSearchCV`, `Pipeline`). Differences from `hmmlearn`,
@@ -1574,8 +1576,8 @@ Every result has `to_pandas()` (no extra) and `to_xarray()` (extra `xarray`):
 ```python
 from hsmmkit.interop.hmmlearn import from_hmmlearn, spec_of
 
-cfg, theta = from_hmmlearn(fitted_gaussian_hmm)      # GaussianHMM or CategoricalHMM
-spec = spec_of(cfg, n_series)                        # then decode or score with hsmmkit
+cfg, theta = from_hmmlearn(fitted_gaussian_hmm)  # GaussianHMM or CategoricalHMM
+spec = spec_of(cfg, n_series)  # then decode or score with hsmmkit
 ```
 
 A fitted `hmmlearn` model becomes an hsmmkit model with geometric durations; the log-likelihood matches to `10⁻⁸`
@@ -1655,7 +1657,7 @@ An application builds its own command-line tool and project class:
 from hsmmkit.cli.app import build_app, register_exit_code
 
 app = build_app(name="mytool", config_cls=MyConfig, project_cls=MyProject, extra_commands=[add_my_command])
-register_exit_code(MyProviderError, 5)     # the most specific registered class wins
+register_exit_code(MyProviderError, 5)  # the most specific registered class wins
 ```
 
 `MyProject` subclasses `Project` and overrides the hooks it needs: `config_cls`, `_load_raw` (the data source),
