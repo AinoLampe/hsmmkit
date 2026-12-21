@@ -45,8 +45,14 @@ def ecm_block(
     *,
     use_priors: bool,
     inner_iter: int,
+    space: StateSpace | None = None,
 ) -> Params:
-    """Maximize `q_fn` over the block `prefix`, others fixed (BFGS; accepted only if it improves)."""
+    """Maximize `q_fn` (+ the block's `log p` under `use_priors`) over the block `prefix`, others fixed.
+
+    BFGS, accepted only if it improves. The block prior is `log p` of the block's ParamSpecs plus the extra
+    prior a component defines on its own parameters (the transition's Dirichlet on the jump rows with
+    covariates, `log_prior_extra`; needs `space`), as in the MAP objective (ST-72); no `log|J|` (ST-66).
+    """
     specs = tuple(s for s in spec.param_specs if s.name.startswith(prefix))
     if not specs:
         return theta
@@ -59,14 +65,30 @@ def ecm_block(
         th = {**theta, **sub.unflatten(u)}
         value = q_fn(th)
         if use_priors:
-            value = value + sub.log_prior(th)  # no log|J|: the mode in theta, not in u (ST-66)
+            value = value + sub.log_prior(th) + _block_prior_extra(th, spec, prefix, space)
         return -value
 
     start = neg(u0)
     result = jopt.minimize(neg, u0, method="BFGS", options={"maxiter": inner_iter})
-    better = jnp.isfinite(result.fun) & (result.fun <= start)
+    # Re-evaluate at the candidate: after a failed line search `result.fun` need not be the value at
+    # `result.x`, and accepting on it can lower the objective (ST-72: EM monotonicity).
+    value = neg(result.x)
+    better = jnp.isfinite(value) & (value <= start)
     u = jnp.where(better, result.x, u0)
     return {**theta, **sub.unflatten(u)}
+
+
+def _block_prior_extra(theta: Params, spec: ModelSpec, prefix: str, space: StateSpace | None) -> Array:
+    """The extra prior a component defines on its own parameters (`log_prior_extra`), else 0."""
+    if prefix == "transition.":
+        extra = getattr(spec.transition, "log_prior_extra", None)
+        if extra is not None:
+            if space is None:
+                raise ValueError("the transition block's extra prior needs the state space")
+            return jnp.asarray(extra(theta, space.layout))
+    family = {"emission.": spec.emission, "duration.": spec.duration}.get(prefix)
+    joint = getattr(family, "log_prior_extra", None) if family is not None else None
+    return jnp.asarray(joint(theta)) if joint is not None else jnp.asarray(0.0)
 
 
 def q_emission(theta: Params, spec: ModelSpec, pb: PaddedBatch, stats: ExpandedEStats) -> Array:

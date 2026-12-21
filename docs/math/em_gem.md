@@ -7,7 +7,8 @@ Expectation-maximization on the expanded chain (EM, with phase pooling) and gene
 ## EM cross-check (`estimation/em.py`, E5-T06)
 
 For the covariate-free `dt`-scaled Gaussian model with an Itô-corrected mean and geometric or negative-binomial durations, `em_fit` runs Baum-Welch as an
-independent check on MAP (it ignores priors, so compare with `use_priors: false`). With smoothed weights
+independent check on MAP (it ignores priors, so compare with `use_priors: false`; the registered `EMEstimator` honours
+them, see MAP-EM below). With smoothed weights
 $w_{t,i}$ and expected transition counts $\Xi = \sum_t \xi_t$:
 
 $$
@@ -38,15 +39,23 @@ log-likelihood wins.
 Student-t, tied or ordered parameters) is updated by maximizing its expected complete-data log-likelihood with the
 other blocks fixed: `Q_e = sum gamma log f`, `Q_d = sum (stay log(1-a) + advance log a)`, `Q_pi = sum jump log pi`
 (per-step counts from `expanded_estep(..., keep_per_t=True)`), plus `log p(theta)` with priors. Each block takes
-`estimation.em.ecm.inner_iter` (default 5) BFGS steps on its slice of `u`; a step is accepted only if `Q` increases, so
-the log-likelihood stays monotone. `FitResult.diagnostics["em"]` names `closed-form` / `ecm` / `fixed` per block.
+`estimation.em.ecm.inner_iter` (default 5) BFGS steps on its slice of `u`; a step is accepted only if `Q` (+ `log p`)
+evaluated at the candidate increases, so the monitored log-posterior stays monotone. `FitResult.diagnostics["em"]` names `closed-form` / `ecm` / `fixed` per block.
 
 **Tempering.** `estimation.em.tempering: {enabled, beta0, steps}` runs the first `steps` E-steps on `beta * ell`,
 `beta_k = beta0^(1 - k/steps)` (deterministic annealing), then `beta = 1`; monotonicity is checked from `beta = 1` on.
 `estimation.em.warm_start_from: map` runs EM from the best MAP start instead of the configured restarts (parity suite).
-With `use_priors`, ECM blocks maximize `Q + log p` (no `log|J|`, ADR-0028) over the unconstrained coordinates while closed-form blocks use the
-Dirichlet pseudo-counts on the jump rows only (emission priors are ignored there); `bounded` closed-form results are
-clipped, which is exact for separable `Q` only. The inner optimizer is `jax.scipy.optimize` BFGS (not L-BFGS). Parity of EM with MAP:
+**MAP-EM (`use_priors`, ST-72).** No configured prior is dropped. The closed forms honour the Dirichlet priors of the
+jump rows and of the initial distribution (pseudo-counts `alpha - 1`); a block with any other configured prior (a
+Normal or LogNormal prior on an emission or duration parameter, a Normal prior on jump coefficients) is routed to ECM
+(`block_plan(spec, pb, use_priors)`), which maximizes `Q + log p` of the block (its ParamSpec priors plus the
+component's extra prior, as the MAP objective; no `log|J|`, ADR-0028). A non-Dirichlet prior on the initial
+distribution is refused (`ConfigError`). GEM routes a geometric member with a prior to its Newton path. The monitored
+quantity is the log-posterior `loglik + log p(theta)`: monotonicity (debug), convergence (`|Δ| <= tol_f max(1, |·|)`)
+and the restart ranking use it, and `FitResult.objective = -(loglik + log p)`, the objective of `method: map`, so EM and
+MAP with the same priors reach the same optimum and report the same objective. `restarts["loglik_trace"]` keeps the
+log-likelihood, which may fall under prior shrinkage. `bounded` closed-form results are clipped, which is exact for
+separable `Q` only. The inner optimizer is `jax.scipy.optimize` BFGS (not L-BFGS). Parity of EM with MAP:
 `docs/generated/estimator_parity.md`.
 
 `FitResult(estimator="em")` has the same fields as a MAP result and `restarts` gains `loglik_trace`.

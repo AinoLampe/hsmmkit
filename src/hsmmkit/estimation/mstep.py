@@ -9,7 +9,13 @@ Concept refs: Part II §14.6 (Baum-Welch with pooling). Each function maps the e
   `rate = -log(1 - a_k) / nominal_dt` (`family.from_advance_prob`);
 * **jump matrix** (no transition covariates): `pi_rj ~ jump[r, j] (+ alpha - 1)` over the allowed targets,
   in the `transition.pi_rows` or the flat topology parameterization (`transition.a`);
-* **initial distribution** (`initial_state: free`): `rho_g ~ gamma1[g]` over the first-phase states.
+* **initial distribution** (`initial_state: free`): `rho_g ~ gamma1[g]` over the first-phase states
+  (+ the Dirichlet pseudo-counts `alpha - 1` of a configured prior under MAP-EM).
+
+MAP-EM (`use_priors`, ST-72): a closed form is used only where it honours the configured priors (the
+Dirichlet pseudo-counts of the jump rows and of the initial distribution); a block with any other configured
+prior (`mode: prior` on an emission or duration parameter, a Normal prior on a jump coefficient, ...) is
+routed to ECM, which maximizes `Q + log p` of the block (`block_plan`). No configured prior is dropped.
 
 `apply_modes` keeps `fixed` entries and clips `bounded` ones. Everything is `jit`-compatible except the
 `ConfigError`s, which are raised while tracing.
@@ -119,13 +125,7 @@ def transition_mstep(
     n = spec.n_states
     alpha = getattr(transition, "dirichlet_alpha", None)
     if alpha is None:  # the default `pi_rows` carries its Dirichlet prior on the ParamSpec
-        for s in spec.param_specs:
-            if (
-                s.name == "transition.pi_rows"
-                and s.mode == "prior"
-                and getattr(s.prior, "alpha", None) is not None
-            ):
-                alpha = float(s.prior.alpha)  # type: ignore[union-attr]
+        alpha = _dirichlet_alpha(spec, "transition.pi_rows")
     extra = (alpha - 1.0) if (use_priors and alpha is not None) else 0.0
     counts = stats.jump
     out = dict(theta)
@@ -153,11 +153,24 @@ def transition_mstep(
     return out
 
 
-def initial_mstep(spec: ModelSpec, space: StateSpace, theta: Params, stats: ExpandedEStats) -> Params:
-    """`initial_state: free`: `rho_g ~ gamma1[g]` over the first-phase states (others: unchanged)."""
+def _dirichlet_alpha(spec: ModelSpec, name: str) -> float | None:
+    """The `alpha` of a Dirichlet prior configured on the ParamSpec `name` (`None`: none)."""
+    for s in spec.param_specs:
+        if s.name == name and s.mode == "prior" and getattr(s.prior, "alpha", None) is not None:
+            return float(s.prior.alpha)  # type: ignore[union-attr]
+    return None
+
+
+def initial_mstep(
+    spec: ModelSpec, space: StateSpace, theta: Params, stats: ExpandedEStats, use_priors: bool = False
+) -> Params:
+    """`initial_state: free`: `rho_g ~ gamma1[g] (+ alpha - 1)` over the first-phase states."""
     if spec.initial != "free":
         return theta
     first = stats.gamma1[:, space.phase1_idx]  # (G, S1)
+    alpha = _dirichlet_alpha(spec, "initial.logits")
+    if use_priors and alpha is not None:
+        first = jnp.maximum(first + (alpha - 1.0), 0.0)
     total = jnp.sum(first, axis=1, keepdims=True)
     probs = jnp.where(total > _TINY, first / jnp.where(total > _TINY, total, 1.0), 1.0 / first.shape[1])
     target = theta["initial.logits"]
@@ -210,12 +223,28 @@ def _plain(specs: tuple[ParamSpec, ...]) -> bool:
     return all(p.tie_group is None and p.constraint == "none" and p.mode != "tied" for p in specs)
 
 
-def block_plan(spec: ModelSpec, pb: PaddedBatch) -> tuple[tuple[str, str], ...]:
+def _has_prior(specs: tuple[ParamSpec, ...], *, except_dirichlet: tuple[str, ...] = ()) -> bool:
+    """Whether any entry of `specs` is in `mode: prior` (a Dirichlet prior on `except_dirichlet` excepted)."""
+    for p in specs:
+        modes = (p.mode,) if isinstance(p.mode, str) else tuple(p.mode)
+        if "prior" not in modes or p.prior is None:
+            continue
+        if p.name in except_dirichlet and getattr(p.prior, "alpha", None) is not None:
+            continue  # the closed form adds its pseudo-counts
+        return True
+    return False
+
+
+def block_plan(spec: ModelSpec, pb: PaddedBatch, use_priors: bool = False) -> tuple[tuple[str, str], ...]:
     """`(component, "closed-form" | "ecm" | "fixed")` per block (emission, duration, transition, initial).
 
     A block is closed-form when its family offers the update (`m_step` answers, `from_advance_prob`
     exists), no covariate link or irregular step is involved and its parameters are untied and
-    unordered; otherwise ECM.
+    unordered; otherwise ECM. Under MAP-EM (`use_priors`) a block whose configured priors the closed form
+    does not honour (anything but the Dirichlet pseudo-counts of the jump rows) is ECM too (ST-72).
+
+    Raises:
+        ConfigError: `use_priors` with a prior on `initial.logits` other than a Dirichlet prior.
     """
     import numpy as np
 
@@ -229,6 +258,7 @@ def block_plan(spec: ModelSpec, pb: PaddedBatch) -> tuple[tuple[str, str], ...]:
         if suff is not None
         and spec.emission.m_step(suff) is not None
         and _plain(_block_specs(spec, "emission."))
+        and not (use_priors and _has_prior(_block_specs(spec, "emission.")))
         else "ecm"
     )
     dt = np.asarray(pb.dt)[np.asarray(pb.valid)]
@@ -239,6 +269,7 @@ def block_plan(spec: ModelSpec, pb: PaddedBatch) -> tuple[tuple[str, str], ...]:
         and not getattr(spec.duration, "cov_idx", ())
         and regular
         and _plain(_block_specs(spec, "duration."))
+        and not (use_priors and _has_prior(_block_specs(spec, "duration.")))
         else "ecm"
     )
     transition = (
@@ -246,9 +277,17 @@ def block_plan(spec: ModelSpec, pb: PaddedBatch) -> tuple[tuple[str, str], ...]:
         if not getattr(spec.transition, "cov_idx", ())
         and not any(p.name == "transition.b" for p in spec.param_specs)
         and _plain(_block_specs(spec, "transition."))
+        and not (
+            use_priors
+            and _has_prior(_block_specs(spec, "transition."), except_dirichlet=("transition.pi_rows",))
+        )
         else "ecm"
     )
     initial = "closed-form" if spec.initial == "free" else "fixed"
+    if use_priors and _has_prior(_block_specs(spec, "initial."), except_dirichlet=("initial.logits",)):
+        raise ConfigError(
+            "MAP-EM supports only a Dirichlet prior on the initial distribution", path="model.initial_state"
+        )
     return (("emission", emission), ("duration", duration), ("transition", transition), ("initial", initial))
 
 
@@ -282,23 +321,41 @@ def em_update(
     if kinds["emission"] == "ecm":
         q = partial(ecm.q_emission, spec=spec, pb=pb, stats=stats)
         new = ecm.ecm_block(
-            new, spec, "emission.", lambda th: q(th), use_priors=use_priors, inner_iter=inner_iter
+            new,
+            spec,
+            "emission.",
+            lambda th: q(th),
+            use_priors=use_priors,
+            inner_iter=inner_iter,
+            space=space,
         )
     else:
         new = emission_mstep(spec, new, pb, stats)
     if kinds["duration"] == "ecm":
         qd = partial(ecm.q_duration, spec=spec, pb=pb, stats=stats)
         new = ecm.ecm_block(
-            new, spec, "duration.", lambda th: qd(th), use_priors=use_priors, inner_iter=inner_iter
+            new,
+            spec,
+            "duration.",
+            lambda th: qd(th),
+            use_priors=use_priors,
+            inner_iter=inner_iter,
+            space=space,
         )
     else:
         new = phase_mstep(spec, new, stats, pb.nominal_dt)
     if kinds["transition"] == "ecm":
         qt = partial(ecm.q_transition, spec=spec, space=space, pb=pb, stats=stats)
         new = ecm.ecm_block(
-            new, spec, "transition.", lambda th: qt(th), use_priors=use_priors, inner_iter=inner_iter
+            new,
+            spec,
+            "transition.",
+            lambda th: qt(th),
+            use_priors=use_priors,
+            inner_iter=inner_iter,
+            space=space,
         )
     else:
         new = transition_mstep(spec, space, new, stats, use_priors)
-    new = initial_mstep(spec, space, new, stats)
+    new = initial_mstep(spec, space, new, stats, use_priors)
     return apply_modes(new, theta, spec.param_specs)
