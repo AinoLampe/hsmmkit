@@ -88,6 +88,8 @@ def _diagnostic_lines(diagnostics: dict[str, Any] | None) -> tuple[list[str], li
         shown: object = value
         if arr is not None and arr.ndim > 0 and arr.size > 6:
             shown = f"array{tuple(arr.shape)}"
+        elif arr is not None and arr.ndim > 0 and arr.dtype == object:  # e.g. floats mixed with None
+            shown = "[" + " ".join("None" if v is None else f"{float(v):.4g}" for v in arr.ravel()) + "]"
         elif arr is not None and arr.ndim > 0:
             shown = np.array2string(arr, precision=4)
         lines.append(f"- `{name}`: {shown}" + (f" **warning:** {warning}" if warning else ""))
