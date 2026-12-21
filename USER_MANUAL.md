@@ -1413,7 +1413,8 @@ chk = ppc(fit, data, R=200, seed=0, statistics=("acf_abs", "sojourn_mean", "kurt
 ```
 
 * **Pseudo-residuals.** For each series, the one-step predictive distribution gives a residual that should be standard
-  normal if the model is right. For discrete families the mid-distribution residual is used. Judge them by the QQ data,
+  normal if the model is right. For discrete families the PIT is randomized inside the jump of the predictive cdf
+  (`seed=`, ST-77), so the tests keep their nominal size. Judge them by the QQ data,
   the Shapiro–Wilk `W` and the Ljung–Box tests on `r` (serial dependence left in the mean) and `r²` (left in the variance).
 * **Posterior predictive checks.** `R` datasets are simulated from the fitted model; for each statistic, the observed
   value is compared with its distribution across replicates, giving a two-sided `p`. The default statistics are the

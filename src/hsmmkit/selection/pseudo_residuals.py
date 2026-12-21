@@ -6,13 +6,17 @@ probabilities of
 `evaluation.metrics.predictive.predictive_regime_probs`.
 
 * continuous support (`real`): `u_t = F_t(y_t)`, `r_t = Phi^-1(u_t)`;
-* discrete supports (`count`, `binary`, `categorical`): the randomized PIT (Dunn & Smyth 1996; Brockwell 2007,
-  ST-77) `u_t = F_t(y_t - 1) + V_t (F_t(y_t) - F_t(y_t - 1))`, `V_t ~ U(0, 1)` i.i.d. from
-  `key_for(seed, PURPOSE_PSEUDO_RESID, draw)`, with `F_t(-1) = 0`: exactly i.i.d. `U(0, 1)` under the model
-  (also for the arbitrary category order of a categorical model), so the Shapiro-Wilk and Ljung-Box tests have
-  their nominal size. The mid-distribution `(F_t(y_t) + F_t(y_t - 1)) / 2` and the segment bounds are returned
-  for plots only (`extra`): they are discrete and under-dispersed and must not be tested. With `n_draws > 1`
-  the table reports the median p-value over the randomizations;
+* discrete supports (`count`, `binary`, `categorical`): the randomized PIT (Dunn & Smyth 1996; Brockwell
+  2007, ST-77) `u_t = F_t(y_t - 1) + V_t (F_t(y_t) - F_t(y_t - 1))`, `V_t ~ U(0, 1)` i.i.d. from
+  `key_for(seed, PURPOSE_PSEUDO_RESID, draw)`, with `F_t(-1) = 0`: exactly i.i.d. `U(0, 1)` at the true
+  parameters (approximately so at fitted ones, as in the continuous case; also for any category order of a
+  categorical model), so the Shapiro-Wilk and Ljung-Box tests have their nominal size (ADR-0030). The
+  mid-distribution `(F_t(y_t) + F_t(y_t - 1)) / 2` and the segment bounds are returned for plots only
+  (`extra`): they are discrete and under-dispersed and must not be tested. With `n_draws > 1` the table
+  reports the median statistic and p-value over the randomizations: a summary, not a calibrated p-value (the
+  median of dependent p-values is usually conservative, but only `2 x median` is guaranteed valid);
+* a block product (`BlockProductEmission`): per-column marginal residuals given the past of all series, the
+  discrete columns randomized; a joint block's columns use their marginal cdfs (no Rosenblatt inside a block);
 * a Gaussian with a `full` covariance (`M > 1`): the sequential Rosenblatt transform along the series order,
   `u_{t,m} = sum_i w_i^{(m)} Phi(z_{i,m})` with the regime weights updated by the earlier series of the
   same step (`w_i^{(m)} proportional to P_i prod_{k<m} phi(z_{i,k}) / L_{i,kk}`), `z_i = L_i^{-1} (y - mu_i)`.
@@ -32,8 +36,13 @@ import jax.numpy as jnp
 import numpy as np
 import pandas as pd
 
-from hsmmkit.evaluation.metrics.predictive import ljung_box, predictive_regime_probs
-from hsmmkit.model.emission.base import Support
+from hsmmkit.evaluation.metrics.predictive import (
+    DISCRETE_SUPPORTS,
+    ljung_box,
+    predictive_cdf_bounds,
+    predictive_regime_probs,
+    series_supports,
+)
 from hsmmkit.utils.errors import HsmmkitError
 from hsmmkit.utils.rng import PURPOSE_PSEUDO_RESID, key_for
 
@@ -46,7 +55,6 @@ __all__ = ["ResidualResult", "pseudo_residuals", "shapiro_wilk"]
 
 _EPS = 1e-9
 _SW_MAX = 5000
-_DISCRETE: tuple[Support, ...] = ("count", "binary", "categorical")
 
 
 def _poly(coefs: tuple[float, ...], x: float) -> float:
@@ -145,8 +153,10 @@ class ResidualResult:
         notes: why a series or the whole model was skipped.
         kind: `"continuous"`, `"randomized"` (discrete supports) or `"rosenblatt"`.
         extra: discrete supports only, for plots (never for tests): `pseudo_residual_lower`,
-            `pseudo_residual_upper` (`Phi^-1` of `F_t(y_t - 1)` and `F_t(y_t)`, the residual segment) and
-            `pseudo_residual_mid` (`Phi^-1` of the mid-distribution), each `(T, M)`; plus `seed`, `n_draws`.
+            `pseudo_residual_upper` (`Phi^-1` of `F_t(y_t - 1)` and `F_t(y_t)`, the residual segment,
+            clipped to about `+-6` like the residuals) and `pseudo_residual_mid` (`Phi^-1` of the
+            mid-distribution), each `(T, M)` (a continuous column of a block product has all three equal to
+            its residual); plus `seed`, `n_draws`.
     """
 
     residuals: np.ndarray
@@ -184,21 +194,12 @@ def _rosenblatt(
 
 
 def _discrete_bounds(
-    emission: object,
-    y: jnp.ndarray,
-    fit: FitResult,
-    data: PreparedDataset,
-    pred: jnp.ndarray,
-    z_e: jnp.ndarray | None,
+    fit: FitResult, data: PreparedDataset, pred: jnp.ndarray, discrete: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
-    """`(F_t(y_t - 1), F_t(y_t))`, each `(T, M)`, of the one-step predictive (`F_t(-1) = 0`)."""
-    cdf = emission.cdf  # type: ignore[attr-defined]
-    upper = cdf(y, data.dt, fit.params, z_e)  # (T, N, M)
-    lower_raw = cdf(jnp.maximum(y - 1.0, 0.0), data.dt, fit.params, z_e)
-    lower = jnp.where((y <= 0.0)[:, None, :], 0.0, lower_raw)
-    f_up = jnp.sum(pred[:, :, None] * upper, axis=1)
-    f_lo = jnp.sum(pred[:, :, None] * lower, axis=1)
-    return np.asarray(f_lo), np.asarray(f_up)
+    """`(F_t(y_t - 1), F_t(y_t))`, each `(T, M)`; a continuous column gets `F_t(y_t)` twice."""
+    f_lo, f_up = predictive_cdf_bounds(pred, fit.spec, fit.params, data)
+    lo, up = np.asarray(f_lo), np.asarray(f_up)
+    return np.where(discrete[None, :], lo, up), up
 
 
 def _to_normal(u: np.ndarray, observed: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -243,7 +244,9 @@ def pseudo_residuals(
     A `SequenceBatch` is not accepted here: call it per sequence. `seed` and `n_draws` only matter for
     discrete supports (randomized PIT, ST-77): the same `seed` gives bitwise identical residuals; with
     `n_draws > 1` the table's statistics and p-values are medians over `n_draws` randomizations (the returned
-    residuals, `u` and QQ data are the first draw's).
+    residuals, `u` and QQ data are the first draw's). The median p-value is a summary that removes some of the
+    randomization noise, not a calibrated p-value (usually conservative; `2 x median` is guaranteed valid);
+    with an even `n_draws` the median `W` and the median `p` need not belong to the same draw.
 
     Raises:
         NumericalError: the engine's forward pass is not finite.
@@ -269,13 +272,16 @@ def pseudo_residuals(
     bounds: tuple[np.ndarray, np.ndarray] | None = None
     kind = "continuous"
     try:
+        supports = series_supports(emission, m_series)
+        discrete = np.asarray([s in DISCRETE_SUPPORTS for s in supports])
+        per_column = getattr(emission, "series_support", None) is not None  # block product: per-column PIT
         if getattr(emission, "joint", False) and m_series > 1 and hasattr(emission, "_full_parts"):
             u = _rosenblatt(fit, data, pred, z_e)
             kind = "rosenblatt"
-        elif getattr(emission, "joint", False) and m_series > 1:
+        elif getattr(emission, "joint", False) and m_series > 1 and not per_column:
             notes.append(f"{type(emission).__name__}: joint emission without a Rosenblatt transform; skipped")
-        elif emission.support in _DISCRETE:
-            bounds = _discrete_bounds(emission, y, fit, data, pred, z_e)
+        elif discrete.any():
+            bounds = _discrete_bounds(fit, data, pred, discrete)
             kind = "randomized"
         else:
             cdf_t = emission.cdf(y, data.dt, fit.params, z_e)  # (T, N, M)

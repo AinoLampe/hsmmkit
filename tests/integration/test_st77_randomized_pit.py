@@ -91,18 +91,25 @@ def family_spec(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPat
     return family, _spec(tmp_path_factory.mktemp(family), family)
 
 
-def test_st77_randomized_pit_uniform_poisson_and_bernoulli(family_spec: tuple[str, Any]) -> None:
-    """True parameters: randomized PIT residuals have the nominal test size.
-
-    `u` is U(0, 1) (KS, p > 0.01); over 200 data sets the Shapiro-Wilk and Ljung-Box(10) rejection rates at
-    5 % lie in the binomial 3-SE band around 0.05, where the mid-PIT's rate does not.
-    """
+def test_st77_randomized_pit_ks_uniform(family_spec: tuple[str, Any]) -> None:
+    """True parameters, T = 3000: the randomized `u` is U(0, 1) (KS, p > 0.01); the mid-PIT is not."""
     family, spec = family_spec
     data = _simulate(family, 10_000, t_len=3000)
     res = pseudo_residuals(_true_fit(spec, family, data), data, seed=1)
     assert res.kind == "randomized"
     assert stats.kstest(res.u[:, 0], "uniform").pvalue > 0.01
+    mid_u = stats.norm.cdf(np.asarray(res.extra["pseudo_residual_mid"])[:, 0])
+    assert stats.kstest(mid_u, "uniform").pvalue < 0.01
 
+
+@pytest.mark.slow
+def test_st77_randomized_pit_uniform_poisson_and_bernoulli(family_spec: tuple[str, Any]) -> None:
+    """True parameters: randomized PIT residuals have the nominal test size (200 data sets, ~95 s each).
+
+    Over 200 data sets the Shapiro-Wilk and Ljung-Box(10) rejection rates at 5 % lie in the binomial 3-SE band
+    around 0.05, where the mid-PIT's rate does not.
+    """
+    family, spec = family_spec
     sw, lb, sw_mid = [], [], []
     for k in range(N_SETS):
         data = _simulate(family, k)
@@ -188,3 +195,83 @@ def test_st77_pseudo_residuals_continuous_unchanged(tmp_path: Path) -> None:
     assert a.extra == {}
     np.testing.assert_array_equal(a.residuals, b.residuals)
     assert a.table.equals(b.table)
+
+
+def test_st77_fit_report_pit_is_randomized(tmp_path: Path) -> None:
+    """`diagnose`'s PIT (KS, Ljung-Box) of a discrete model is the randomized PIT of `pseudo_residuals`.
+
+    The plain `F_t(y_t)` it used before rejects a correct Poisson model (KS p < 0.01 at T = 3000).
+    """
+    from hsmmkit.engine.expanded_hmm import ExpandedHMMEngine
+    from hsmmkit.estimation.report import diagnose
+    from hsmmkit.evaluation.metrics.predictive import (
+        pit_histogram,
+        pit_values,
+        predictive_regime_probs,
+        randomized_pit_values,
+    )
+    from hsmmkit.statespace.builders import build_expanded
+
+    spec = _spec(tmp_path, "poisson")
+    data = _simulate("poisson", 10_000, t_len=3000)
+    fit = _true_fit(spec, "poisson", data)
+    space, engine = build_expanded(spec), ExpandedHMMEngine()
+    pred = predictive_regime_probs(
+        engine.forward_backward(fit.params, spec, space, data), fit.params, spec, space, data
+    )
+    u = np.asarray(randomized_pit_values(pred, spec, fit.params, data, seed=3))
+    np.testing.assert_allclose(u, pseudo_residuals(fit, data, seed=3).u[:, 0], rtol=0, atol=1e-14)
+    assert stats.kstest(np.asarray(pit_values(pred, spec, fit.params, data)), "uniform").pvalue < 0.01
+
+    import dataclasses
+
+    import pandas as pd
+
+    restarts = pd.DataFrame({"objective": [1.0], "loglik": [-1.0], "converged": [True], "wall_s": [0.0]})
+    diag = diagnose(dataclasses.replace(fit, restarts=restarts), spec, space, engine, data, seed=3)
+    assert diag["pit_ks_pvalue"]["value"] > 0.01  # type: ignore[index]
+    assert diag["pit_ks_pvalue"]["value"] == pit_histogram(u)[2]  # type: ignore[index]  # the same u
+
+
+def test_st77_block_product_gets_per_column_residuals(tmp_path: Path) -> None:
+    """Full-Gaussian block (columns 0, 1) and Poisson block (column 2): per-column residuals.
+
+    Only the count column is randomized; formerly the whole model was skipped.
+    """
+    import pandas as pd
+
+    from hsmmkit.model.build import build_model_spec
+    from hsmmkit.model.params.manager import ParamManager
+    from tests.unit.test_e11_t08_product_blocks import _data, _mixed_emission, _raw, _y
+
+    cfg = parse_project_config(_raw(tmp_path, _mixed_emission()))
+    data = _data(cfg, _y(200), ("real", "real", "count"))
+    spec = build_model_spec(cfg, data)
+    mgr = ParamManager(spec.param_specs)
+    fit = FitResult(
+        estimator="map",
+        params=mgr.unflatten(mgr.init_u()),
+        uparams=jnp.zeros(0),
+        objective=0.0,
+        loglik=0.0,
+        restarts=pd.DataFrame(),
+        converged=True,
+        n_iter=0,
+        std_errors=None,
+        diagnostics={},
+        spec=spec,
+        prep_stats=data.prep_stats,
+        config_resolved={},
+    )
+    a = pseudo_residuals(fit, data, seed=1)
+    b = pseudo_residuals(fit, data, seed=2)
+    assert a.kind == "randomized"
+    assert a.notes == ()
+    assert np.all(np.isfinite(a.residuals))
+    lower, upper = (np.asarray(a.extra[k]) for k in ("pseudo_residual_lower", "pseudo_residual_upper"))
+    np.testing.assert_array_equal(lower[:, :2], upper[:, :2])  # continuous columns: no jump
+    np.testing.assert_array_equal(a.residuals[:, :2], b.residuals[:, :2])  # ... and no randomization
+    np.testing.assert_array_equal(a.residuals[:, :2], upper[:, :2])
+    assert not np.array_equal(a.residuals[:, 2], b.residuals[:, 2])
+    assert np.all((a.residuals[:, 2] >= lower[:, 2] - 1e-12) & (a.residuals[:, 2] <= upper[:, 2] + 1e-12))
+    assert list(a.table["series"]) == [0, 1, 2]

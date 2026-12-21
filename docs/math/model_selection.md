@@ -57,9 +57,10 @@ models (a regime that disappears is on the boundary of the parameter space), whi
 **Pseudo-residuals.** With the one-step predictive distribution `F_t(y) = \sum_i P(z_t = i \mid y_{1:t-1}) F_{t,i}(y)`
 the residuals `r_t = \Phi^{-1}(F_t(y_t))` are standard normal under a correct model; discrete data use the
 randomized PIT `u_t = F_t(y_t - 1) + V_t (F_t(y_t) - F_t(y_t - 1))` with `V_t \sim U(0, 1)` i.i.d. (Dunn & Smyth 1996;
-Brockwell 2007; seeded, ST-77), which is exactly `U(0, 1)` under a correct model (the mid-distribution value
-`\tfrac12(F_t(y_t) + F_t(y_t - 1))` is under-dispersed and only returned for plots), and a full-covariance Gaussian
-uses the Rosenblatt transform. Shapiro-Wilk and Ljung-Box tests summarize them.
+Brockwell 2007; seeded, ST-77, ADR-0030), which is exactly `U(0, 1)` at the true parameters (the mid-distribution
+value `\tfrac12(F_t(y_t) + F_t(y_t - 1))` is under-dispersed and only returned for plots), a full-covariance Gaussian
+uses the Rosenblatt transform, and a block product gets per-column marginal residuals. Shapiro-Wilk and Ljung-Box
+tests summarize them; the fit report's PIT/KS diagnostic uses the same randomized PIT.
 
 **Posterior predictive checks.** A statistic `T(y)` (`acf_abs`, `sojourn_mean`, `kurtosis`, or a registered one) is
 compared with its distribution over datasets simulated from the fit; the p-value is the share of replicates at

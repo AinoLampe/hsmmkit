@@ -588,7 +588,14 @@ class Project:
             if isinstance(data, SequenceBatch):  # the batch fit already reports per sequence
                 diagnostics = dict(fit.diagnostics)
             else:
-                diagnostics = diagnose(fit, spec, space, engine_for(self.config, spec.engine), data)
+                diagnostics = diagnose(
+                    fit,
+                    spec,
+                    space,
+                    engine_for(self.config, spec.engine),
+                    data,
+                    seed=self.config.project.seed,
+                )
         except HsmmkitError as exc:  # the fit itself succeeded: report without diagnostics
             get_logger("hsmmkit.fit").warning("diagnostics_unavailable", error=str(exc))
             diagnostics = {}
@@ -881,7 +888,12 @@ class Project:
             space = build_explicit(spec) if spec.engine == "explicit" else build_expanded(spec)
             try:
                 diagnostics = diagnose(
-                    last["fit"], spec, space, engine_for(config, spec.engine), last["train"]
+                    last["fit"],
+                    spec,
+                    space,
+                    engine_for(config, spec.engine),
+                    last["train"],
+                    seed=config.project.seed,
                 )
             except HsmmkitError as exc:  # the backtest itself succeeded: report without diagnostics
                 get_logger("hsmmkit.backtest").warning("diagnostics_unavailable", error=str(exc))
