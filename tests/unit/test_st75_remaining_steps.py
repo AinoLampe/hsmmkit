@@ -24,6 +24,10 @@ from tests.golden.test_e12_t03_absorbing import _model
 from tests.helpers.engine_fixtures import DT, make_scenario
 
 
+def _replace(spec: ModelSpec, **changes: object) -> ModelSpec:
+    return ModelSpec(**{**{f.name: getattr(spec, f.name) for f in fields(spec)}, **changes})
+
+
 def _filtered(post: Posterior) -> Posterior:
     """A posterior whose `smoothed` holds the filtered probabilities `softmax(log_alpha)`."""
     probs = jax.nn.softmax(post.log_alpha, axis=-1)
@@ -152,3 +156,65 @@ def test_st75_online_matches_offline_remaining() -> None:
     for t in (0, 7, 33, 59):
         got = _remaining_steps(sc.theta, sc.spec, sc.space, log_alpha[t], d.dt[t], d.cov_duration[t])
         np.testing.assert_array_equal(np.asarray(got), ref[t])
+
+
+@pytest.mark.parametrize("seed", range(2))
+def test_st75_left_censored_explicit_equals_expanded_stationary(seed: int) -> None:
+    """Left-censored explicit vs expanded `initial: stationary`, filtered, at every step (<= 1e-6).
+
+    The engines' likelihoods agree (E12-T04); the explicit first segment uses the residual-life pmf.
+    """
+    sc, spec_x, theta = paired_scenarios(seed)
+    spec_e = _replace(sc.spec, initial="stationary")
+    spec_x = _replace(spec_x, left_censored=True)
+    expanded = _filtered(ExpandedHMMEngine().forward_backward(theta, spec_e, build_expanded(spec_e), sc.data))
+    explicit = _filtered(
+        ExplicitDurationEngine().forward_backward(theta, spec_x, build_explicit(spec_x), sc.data)
+    )
+    rem_e = np.asarray(expected_remaining_steps(expanded, spec_e, theta, sc.data.dt))
+    rem_x = np.asarray(
+        expected_remaining_steps(explicit, spec_x, theta, sc.data.dt, nominal_dt=sc.data.nominal_dt)
+    )
+    mass = np.asarray(expanded.smoothed @ sc.space.index.collapse)
+    ok = mass > 1e-6
+    assert ok[0].all()  # the first steps, where the residual-life pmf matters, are compared
+    np.testing.assert_allclose(rem_x[ok], rem_e[ok], rtol=1e-6)
+
+
+def test_st75_explicit_gradient_is_finite_for_shifted_negbin() -> None:
+    """NB `r >= 3` has two zero pmf cells: the elapsed table's gradient stays finite (no cumlogsumexp)."""
+    sc, spec_x, theta = paired_scenarios(1)
+    assert max(spec_x.duration.r) >= 3
+    post = ExplicitDurationEngine().forward_backward(theta, spec_x, build_explicit(spec_x), sc.data)
+
+    def total(th: dict[str, jnp.ndarray]) -> jnp.ndarray:
+        rem = expected_remaining_steps(post, spec_x, th, sc.data.dt, nominal_dt=sc.data.nominal_dt)
+        return jnp.sum(rem)
+
+    grads = jax.grad(total)(theta)
+    assert all(np.all(np.isfinite(np.asarray(g))) for g in jax.tree_util.tree_leaves(grads))
+    assert float(jnp.abs(grads["duration.rate"]).sum()) > 0.0
+
+
+@pytest.mark.parametrize("n_states", [2, 3])
+def test_st75_pair_conditioning_uses_the_pair_rate(n_states: int) -> None:
+    """Order 2, `pair` conditioning: state `s` uses its (previous, current) pair's rate `a[rate_index_of[s]]`.
+
+    Before ST-75 the regime's column was used: wrong values for N = 2, a shape error for N = 3.
+    """
+    sc = make_scenario(n_states, [2] * n_states, 2, 10, seed=3)
+    spec = _replace(sc.spec, duration_conditioning="pair")
+    space = build_expanded(spec)
+    rates = np.linspace(2.0, 9.0, space.n_rates)
+    theta = {**sc.theta, "duration.rate": jnp.asarray(rates)}
+    n_rows = min(space.n_expanded, 10)
+    smoothed = jnp.eye(space.n_expanded)[:n_rows]
+    post = Posterior(smoothed, smoothed, smoothed, jnp.zeros(()), space.index)
+    got = np.asarray(expected_remaining_steps(post, spec, theta, jnp.full((n_rows,), DT)))
+    a = -np.expm1(-rates * DT)
+    rate_of = np.asarray(space.rate_index_of)
+    phase_of, regime_of = np.asarray(space.index.phase_of), np.asarray(space.index.regime_of)
+    for s in range(n_rows):
+        expected = (2 - phase_of[s] + 1) / a[rate_of[s]]
+        assert got[s, regime_of[s]] == pytest.approx(expected, rel=1e-12)
+    assert space.n_rates == n_states * (n_states - 1)  # one rate per (previous, current) pair

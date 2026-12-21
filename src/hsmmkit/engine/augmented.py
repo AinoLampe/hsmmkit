@@ -112,10 +112,10 @@ def _phase_expectation(
     space: StateSpace | None,
     elapsed: bool,
 ) -> Array:
-    if space is None:
-        from hsmmkit.statespace.builders import build_expanded
+    if space is None:  # memoized, without the per-build order warning
+        from hsmmkit.statespace.builders import _build_expanded_cached
 
-        space = build_expanded(spec)
+        space = _build_expanded_cached(spec)
     if post.smoothed.shape[-1] != space.n_expanded:
         raise ConfigError(
             f"the posterior has {post.smoothed.shape[-1]} states, the expanded space {space.n_expanded}",
@@ -135,15 +135,15 @@ def _phase_expectation(
 def _residual_steps(log_pmf: Array) -> Array:
     """`(..., D)` table `E[d - e + 1 | d >= e]` at `[..., e - 1]` for a sojourn pmf over `d = 1..D`.
 
-    `sum_{d >= e} (d - e + 1) p(d) = sum_{k >= e} S(k)` with `S(k) = P(d >= k)`; both sums are reverse
-    cumulative `logsumexp`s. Elapsed values the pmf cannot reach (`S(e) = 0`) give `0`.
+    `sum_{d >= e} (d - e + 1) p(d) = sum_{k >= e} S(k)` with `S(k) = P(d >= k)`: two reverse cumulative sums
+    in linear space (a reverse `cumlogsumexp` has NaN gradients once two cells are `-inf`, e.g. a shifted
+    NB with `r >= 3`). Elapsed values the pmf cannot reach (`S(e) = 0`) give `0`.
     """
-    axis = log_pmf.ndim - 1
-    log_surv = jax.lax.cumlogsumexp(log_pmf, axis=axis, reverse=True)
-    log_num = jax.lax.cumlogsumexp(log_surv, axis=axis, reverse=True)
-    ok = jnp.isfinite(log_surv)
-    diff = jnp.where(ok, log_num - jnp.where(ok, log_surv, 0.0), 0.0)
-    return jnp.where(ok, jnp.exp(diff), 0.0)
+    p = jnp.exp(log_pmf)
+    surv = jnp.flip(jnp.cumsum(jnp.flip(p, axis=-1), axis=-1), axis=-1)
+    num = jnp.flip(jnp.cumsum(jnp.flip(surv, axis=-1), axis=-1), axis=-1)
+    ok = surv > 0
+    return jnp.where(ok, num / jnp.where(ok, surv, 1.0), 0.0)
 
 
 def _explicit_remaining(
@@ -159,15 +159,18 @@ def _explicit_remaining(
             path="posterior.smoothed",
         )
     if nominal_dt is None:
-        raise ConfigError("the explicit-duration pmf needs nominal_dt", path="nominal_dt")
-    family = spec.duration
+        raise TypeError("expected_remaining_steps of an explicit-engine posterior needs nominal_dt=")
+    from hsmmkit.engine.explicit_duration import left_censor_log_pmf, sojourn_log_pmf
+
     probs = post.smoothed.reshape(t_len, n, d_max)
-    if z_d is None or z_d.shape[-1] == 0 or not getattr(family, "cov_idx", ()):
-        log_pmf = jnp.asarray(family.log_pmf(theta, d_max, nominal_dt, None))
+    log_pmf = sojourn_log_pmf(spec, theta, z_d, nominal_dt)  # the engine's own table
+    if spec.left_censored:  # the first segment is already running: residual-life pmf, as in the engine
+        log_pmf, _ = left_censor_log_pmf(log_pmf, t_len)
+    if log_pmf.ndim == 2:
         table = _residual_steps(log_pmf)[None]  # (1, N, D)
     else:
         # entry-time link: a segment with `e` steps elapsed at `t` uses the pmf of its start t - e + 1
-        per_start = _residual_steps(jax.vmap(lambda z: family.log_pmf(theta, d_max, nominal_dt, z))(z_d))
+        per_start = _residual_steps(log_pmf)
         e = jnp.arange(1, d_max + 1)
         start = jnp.clip(jnp.arange(t_len)[:, None] - e[None, :] + 1, 0, t_len - 1)  # (T, D)
         table = per_start[start[:, None, :], jnp.arange(n)[None, :, None], (e - 1)[None, None, :]]
@@ -196,14 +199,17 @@ def expected_remaining_steps(
 
     * expanded engine: in phase `c` of `r_i`, `(r_i - c + 1) / a_s`, with the per-state advance probability
       of `A_t` (constant-rate approximation at the step's own `a_s(t)`; `space` defaults to
-      `build_expanded(spec)`).
-    * explicit engine: `E[d - e + 1 | d >= e]` from the sojourn pmf (at the segment's start with duration
-      covariates), for elapsed `e`; needs the full `(T, N * D_max)` posterior and `nominal_dt`.
+      `build_expanded(spec)`). Generator mode uses `1 - exp(-lambda dt)`, not `1 - expm(Q dt)_ss`.
+    * explicit engine: `E[d - e + 1 | d >= e]` from the sojourn pmf the engine uses (`sojourn_log_pmf`: at the
+      segment's start with duration covariates; with `left_censored` the first segment's residual-life pmf),
+      for elapsed `e`; needs the full `(T, N * D_max)` posterior and `nominal_dt`. Supervision masks
+      (labels, boundaries) are not folded into the table.
 
     Absorbing regimes (E12-T03) are never left: their value is `+inf`, as is every regime whose posterior
     puts mass on a state that cannot advance. A non-absorbing regime without posterior mass gives `0`.
-    The value conditions on the phase (elapsed time) only: it is exact for filtered probabilities and an
-    approximation for smoothed ones, where future observations also inform the end of the segment.
+    The value conditions on the phase (elapsed time) only: for filtered probabilities and a constant advance
+    probability (no duration covariates, regular `dt`) it is exact, and the two engines agree; on smoothed
+    probabilities it is an approximation, since future observations also inform the end of the segment.
     """
     if post.engine == "explicit":
         return _explicit_remaining(post, spec, theta, z_d, nominal_dt)
