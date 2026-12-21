@@ -175,9 +175,20 @@ def summary_lines(config: ProjectConfig) -> list[str]:
 NEXT_COVARIATES_FILE = "next_covariates.json"
 
 
-def _origin_key(data: PreparedDataset) -> str:
-    """The last time of `data` as a string (matches a stored next covariate row to its dataset)."""
-    return str(np.asarray(data.times)[-1])
+def _next_row_key(data: PreparedDataset) -> dict[str, Any]:
+    """What a stored next covariate row belongs to (ST-71): last time, snapshots, covariates, standardization.
+
+    The time is stored as `int64` nanoseconds, so a step index and its `prepared.parquet` round trip (which
+    reads times back as `datetime64[ns]`) give the same key; the standardization statistics make a row in
+    other units (a revised snapshot or a new training window) not match.
+    """
+    last = np.asarray(data.times)[-1:].astype("datetime64[ns]").astype(np.int64)
+    return {
+        "origin_time_ns": int(last[0]),
+        "snapshot_ids": list(data.snapshot_ids),
+        "names": list(data.prep_stats.cov_names),
+        "prep_stats": prep_stats_to_json(data.prep_stats),
+    }
 
 
 def _train_end(obs: ObservationSet, backtest: BacktestCfg) -> Any:  # noqa: ANN401  (a timestamp or a step index)
@@ -288,8 +299,9 @@ class Project:
     Attributes:
         last_fetched: The raw inputs of the last `load_data` / `load_inputs`.
         last_data: The prepared dataset of the last `load_data` / `fit`.
-        last_next_covariates: The standardized covariate row of the first step after `last_data` (known at
-            its end, ST-71), or `None`; `forecast` uses it for the first forecast step.
+        last_next_covariates: The standardized covariate row of the first step after the dataset of the
+            last `load_data` (known at its end, ST-71), or `None`; `forecast` uses it for the first forecast
+            step of that dataset only (not after `fit` on another dataset).
     """
 
     config_cls: ClassVar[type[ProjectConfig]] = ProjectConfig
@@ -310,6 +322,7 @@ class Project:
         self.last_fetched: FetchedInputs | None = None
         self.last_data: PreparedDataset | SequenceBatch | None = None
         self.last_next_covariates: np.ndarray | None = None
+        self._next_covariates_owner: PreparedDataset | None = None
         self.last_backtest_meta: dict[str, Any] | None = None
 
     @classmethod
@@ -396,8 +409,7 @@ class Project:
                 (out / NEXT_COVARIATES_FILE).write_text(
                     json.dumps(
                         {
-                            "origin_time": _origin_key(dataset),
-                            "names": list(dataset.prep_stats.cov_names),
+                            **_next_row_key(dataset),
                             "values": None if next_row is None else [float(v) for v in next_row],
                         },
                         indent=2,
@@ -410,6 +422,7 @@ class Project:
                 ) from exc
         self.last_data = dataset
         self.last_next_covariates = next_row
+        self._next_covariates_owner = dataset
         get_logger("hsmmkit.data").info(
             "load_data_done", out=str(self.out_dir) if write else None, rows=int(dataset.times.shape[0])
         )
@@ -687,9 +700,9 @@ class Project:
         """Monte-Carlo forecast from the end of `data` (defaults: `forecast.horizon`, `forecast.n_sim`).
 
         The first forecast step uses the covariate row known at the origin (ST-71): `next_covariates`, else
-        the row `load_data` kept for this dataset (`last_next_covariates`, or `next_covariates.json` next to
-        `prepared.parquet` when its origin time matches); otherwise the last observed row stands in with a
-        warning.
+        the row `load_data` kept for this very dataset (`last_next_covariates`, or `next_covariates.json` next
+        to `prepared.parquet` when its last time, snapshots, covariate names and standardization match);
+        otherwise the last observed row stands in with a warning.
 
         Raises:
             ConfigError: invalid horizon / `n_sim`, an unusable scenario, covariates without a forecaster.
@@ -730,18 +743,19 @@ class Project:
         """The known covariate row of the step after `data` (ST-71), or `None` when it is not available."""
         if not data.prep_stats.cov_names:
             return None
-        if data is self.last_data:
+        if (
+            data is self._next_covariates_owner
+        ):  # identity: a window of it or another fit's data does not match
             return self.last_next_covariates
         path = self.out_dir / NEXT_COVARIATES_FILE
         try:
             stored = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
-        if (
-            stored.get("origin_time") != _origin_key(data)
-            or tuple(stored.get("names", ())) != tuple(data.prep_stats.cov_names)
-            or stored.get("values") is None
-        ):
+        key = _next_row_key(data)
+        if not isinstance(stored, dict) or stored.get("values") is None:
+            return None
+        if any(stored.get(k) != v for k, v in key.items()):
             return None
         return np.asarray(stored["values"], dtype=np.float64)
 

@@ -28,7 +28,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from hsmmkit.inference.covariate_forecasters import ColumnMap, _unified_covariates
+from hsmmkit.inference.covariate_forecasters import ColumnMap, unified_covariates
 from hsmmkit.inference.results import ForecastResult
 from hsmmkit.inference.simulate import _draw_jump, _simulate_one_path
 from hsmmkit.utils.clock import future_grid
@@ -398,11 +398,12 @@ class MonteCarloForecaster:
         if next_covariates is None:
             warnings.warn(
                 "forecast without next_covariates: the last observed covariate row stands in for the row of "
-                "the first forecast step, which is one step stale (pass Preparer.transform_with_next's row)",
+                "the first forecast step, which is one step stale (pass Preparer.transform_with_next's row; "
+                "a scenario forecaster still overrides the columns it sets)",
                 UserWarning,
                 stacklevel=3,
             )
-            last = jnp.asarray(_unified_covariates(data)[-1])
+            last = jnp.asarray(unified_covariates(data)[-1])
         else:
             last = jnp.asarray(next_covariates, dtype=jnp.float64)
             if last.shape != (n_cov,) or not bool(jnp.all(jnp.isfinite(last))):
