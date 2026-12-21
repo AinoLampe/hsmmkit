@@ -45,7 +45,7 @@ __all__ = [
 ]
 
 MASS_ATOL = 1e-9
-MEAN_RTOL = 0.03
+MEAN_RTOL = 1e-4  # was 3 %, which hid the half-step bias of continuous families (ST-70)
 HAZARD_ATOL = 1e-9
 PHASE_ATOL = 1e-9
 N_STATES = 2
