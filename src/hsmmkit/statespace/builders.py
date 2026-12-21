@@ -224,8 +224,15 @@ def stationary_distribution(p: Array) -> Array:
     the solution is the unique stationary distribution, periodic chains included; the solve is exact up
     to rounding and differentiable (`jnp.linalg.solve`). A fixed number of power iterations, used before,
     converges at the rate `|lambda_2|^n`, far too slow for persistent (HSMM) chains: with mean sojourns of
-    a few hundred steps 500 iterations left errors of tens of percent. Reducible chains (several closed
-    classes) have no unique stationary distribution and are refused at model build (`model/build.py`).
+    a few hundred steps 500 iterations left errors of tens of percent.
+
+    Requirement: a single closed class (`I - P + 1 1^T` is non-singular exactly then). A chain with a
+    transient part still has a unique solution, with zero mass on the transient states (`_safe_log` keeps
+    their log at `-inf` without NaN gradients); a topology that is not strongly connected is nevertheless
+    refused for the stationary start at model build (`model/build.py`), since zero-mass regimes give a `-inf`
+    start. Several closed classes at the *parameter* level (an allowed jump fixed to probability 0) make the
+    system singular: the solve then returns NaN, which the engines' finiteness checks turn into a
+    `NumericalError`.
 
     The eigenvector route is avoided on purpose: the sign of a non-symmetric eigenvector is arbitrary and JAX
     cannot differentiate through it.
