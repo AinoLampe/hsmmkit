@@ -154,11 +154,41 @@ def transition_mstep(
 
 
 def _dirichlet_alpha(spec: ModelSpec, name: str) -> float | None:
-    """The `alpha` of a Dirichlet prior configured on the ParamSpec `name` (`None`: none)."""
+    """The `alpha` of a Dirichlet prior on every entry of the ParamSpec `name` (`None`: none).
+
+    Only a whole-spec `mode: prior` counts; per-entry modes are not closed-form (`_has_prior` sends them to
+    ECM or refuses them).
+    """
     for s in spec.param_specs:
         if s.name == name and s.mode == "prior" and getattr(s.prior, "alpha", None) is not None:
             return float(s.prior.alpha)  # type: ignore[union-attr]
     return None
+
+
+def _check_dirichlet_alphas(spec: ModelSpec) -> None:
+    """MAP-EM: refuse a Dirichlet prior with `alpha < 1` (the posterior has no mode; ST-72).
+
+    The closed-form mode `(n + alpha - 1) / sum` is clamped at 0, where the log-density is `+inf`.
+
+    Raises:
+        ConfigError: a Dirichlet `alpha < 1` on a ParamSpec or on the transition's flat prior.
+    """
+    alphas: list[tuple[str, float]] = []
+    flat = getattr(spec.transition, "dirichlet_alpha", None)
+    if flat is not None:
+        alphas.append(("model.transition.prior.alpha", float(flat)))
+    for s in spec.param_specs:
+        modes = (s.mode,) if isinstance(s.mode, str) else tuple(s.mode)
+        alpha = getattr(s.prior, "alpha", None)
+        if "prior" in modes and alpha is not None:
+            alphas.append((f"model.{s.name.split('.', 1)[0]}.prior.alpha", float(alpha)))
+    for path, alpha in alphas:
+        if alpha < 1.0:
+            raise ConfigError(
+                f"MAP-EM needs a Dirichlet alpha >= 1 (got {alpha}): with alpha < 1 the log-posterior has no "
+                "maximum (use estimation.method: vb, or alpha >= 1)",
+                path=path,
+            )
 
 
 def initial_mstep(
@@ -229,8 +259,8 @@ def _has_prior(specs: tuple[ParamSpec, ...], *, except_dirichlet: tuple[str, ...
         modes = (p.mode,) if isinstance(p.mode, str) else tuple(p.mode)
         if "prior" not in modes or p.prior is None:
             continue
-        if p.name in except_dirichlet and getattr(p.prior, "alpha", None) is not None:
-            continue  # the closed form adds its pseudo-counts
+        if p.name in except_dirichlet and p.mode == "prior" and getattr(p.prior, "alpha", None) is not None:
+            continue  # the closed form adds its pseudo-counts (whole-spec priors only)
         return True
     return False
 
@@ -244,9 +274,13 @@ def block_plan(spec: ModelSpec, pb: PaddedBatch, use_priors: bool = False) -> tu
     does not honour (anything but the Dirichlet pseudo-counts of the jump rows) is ECM too (ST-72).
 
     Raises:
-        ConfigError: `use_priors` with a prior on `initial.logits` other than a Dirichlet prior.
+        ConfigError: `use_priors` with a prior on `initial.logits` other than a Dirichlet prior, or a
+            Dirichlet prior with `alpha < 1`.
     """
     import numpy as np
+
+    if use_priors:
+        _check_dirichlet_alphas(spec)
 
     m = int(pb.observations.shape[-1])
     k_e = int(pb.cov_emission.shape[-1])
