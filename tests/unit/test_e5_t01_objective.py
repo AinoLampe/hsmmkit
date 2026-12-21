@@ -48,7 +48,7 @@ def test_e5_t01_mle_value_equals_negative_loglik_bitwise(emission: str, duration
         ("gbm", "geometric", 1, {"cov_tr": True, "dirichlet_alpha": 1.5}),
     ],
 )
-def test_e5_t01_map_value_decomposes_into_loglik_prior_and_log_det(
+def test_e5_t01_map_value_is_loglik_plus_prior_and_density_of_u_adds_log_det(
     emission: str, duration: str, order: int, kwargs: dict[str, object]
 ) -> None:
     """AC3 (amended by ST-66 / ADR-0028): MAP `J = -loglik - log_prior`, no log-det-Jacobian.

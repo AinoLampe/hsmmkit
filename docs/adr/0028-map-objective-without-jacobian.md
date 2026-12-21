@@ -16,10 +16,12 @@ bijectors the term is a hidden prior:
 
 * `positive` (`softplus`): `log sigmoid(u)`, pulling every scale, rate and duration parameter upwards;
 * `simplex_ref` (`softmax` with a reference category): `sum_k log p_k`, an implicit `Dirichlet(2, ..., 2)` on every
-  jump row and on the initial distribution, also when the user configured no prior.
+  jump row and on the initial distribution, also when the user configured no prior;
+* `interval`/`bounded` (`log sigmoid(u) + log sigmoid(-u)`, an implicit `Beta(2, 2)`), `nu_gt_2` and the Cholesky
+  diagonal (`log sigmoid(u)`), and `pmf` of nonparametric durations (the same implicit `Dirichlet(2)`).
 
-So MAP without priors (`mode: none` everywhere, `use_priors: true`) was not the MLE, a jump probability of 0 could
-never be the optimum of a free row, and the same objective was reused by ECM blocks, the GEM Newton steps and the
+So MAP without priors (`mode: none` everywhere, `use_priors: true`) was not the MLE, the optimum of a free jump row was
+pulled away from 0, and the same objective was reused by ECM blocks, the GEM Newton steps and the
 point blocks of VB.
 
 ## Decision
@@ -39,5 +41,4 @@ point blocks of VB.
   implicit Dirichlet(2) to keep jump rows away from 0 may now reach a boundary; a configured Dirichlet prior
   restores the old behaviour explicitly.
 * `FitResult.objective` of MAP fits no longer contains `-log|J|`; it is comparable across bijectors.
-* Golden fit values that depend on the MAP optimum were regenerated with the owner's approval (session of
-  2026-12-21).
+* No golden values depend on the MAP optimum (the golden tests are engine-level); none were regenerated.
