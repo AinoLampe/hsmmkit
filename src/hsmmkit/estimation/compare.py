@@ -63,8 +63,8 @@ def compare_estimators(
     """Fit `spec` to `data` with every estimator of `estimators` and tabulate the fits.
 
     Columns (`COLUMNS`): `loglik` at the fitted parameters, `objective` (the quantity the estimator optimizes:
-    `-loglik` for EM / GEM, `-log_joint` for MAP, `-ELBO` for VB, `-log_joint` at the posterior mean for
-    MCMC),
+    `-loglik` for EM / GEM (`-(loglik + log p)`, the MAP objective, with `use_priors`), `-log_joint` for MAP,
+    `-ELBO` for VB, `-log_joint` at the posterior mean for MCMC),
     `elbo` (VB only), `n_params`, `bic` / `icl` (single sequences; BIC only for a batch), `wall_s`, `n_iter`,
     `converged` and the largest absolute parameter difference to the MAP fit (`NaN` without `map`).
 
