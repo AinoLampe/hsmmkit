@@ -120,6 +120,18 @@ def test_e5_t04_restart_dispersion_warns_on_a_gap_above_two_nats() -> None:
     assert diag["restart_dispersion"]["warning"] is not None
 
 
+def test_st73_diagnose_passes_the_threshold_keyword() -> None:
+    """`diagnose(..., restart_gap_nats=5.0)`: the 3-nat gap of AC1 no longer warns (ST-73)."""
+    spec, space, engine, data, theta, u0 = _four_state_case(t_len=60)
+    rows = [{"objective": -100.0, "loglik": 100.0}, {"objective": -97.0, "loglik": 97.0}]
+    fit = _fake_fit(spec, theta, u0, rows)
+    assert (
+        diagnose(fit, spec, space, engine, data, restart_gap_nats=5.0)["restart_dispersion"]["warning"]
+        is None
+    )
+    assert diagnose(fit, spec, space, engine, data)["restart_dispersion"]["warning"] is not None
+
+
 def test_e5_t04_restart_dispersion_silent_on_a_tiny_gap() -> None:
     """No dispersion warning when the best two restarts are within 2 nats."""
     spec, space, engine, data, theta, u0 = _four_state_case(t_len=60)
