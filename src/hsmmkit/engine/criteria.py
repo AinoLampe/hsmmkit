@@ -6,11 +6,11 @@
 
 ICL penalizes uncertainty about the classification, i.e. the regime labels (Biernacki et al. 2000).
 The phase of the expanded engine and the elapsed time of the explicit engine belong to the duration
-representation, not to the labels: their entropy would add up to `T log r` for a model whose regimes are
-identified with certainty, make ICL differ between the two engines for the same model and favour
-geometric sojourns in a model comparison. Callers pass the regime marginals (`Posterior.regime_smoothed()`,
-ST-69). The sum of marginal entropies is used (the regime path of an HSMM is not Markov, so its joint
-entropy has no closed form here).
+representation, not to the labels: their entropy would add up to `T log r` (expanded) or `T log D_max`
+(explicit) for a model whose regimes are identified with certainty, make ICL differ between the two engines
+for the same model and favour geometric sojourns in a model comparison. Callers pass the regime marginals
+(`Posterior.regime_smoothed()`, ST-69). The sum of the marginal entropies is used, so both engines give the
+same value (the regime path is not Markov in the expanded engine).
 """
 
 from __future__ import annotations
@@ -36,7 +36,16 @@ class InformationCriteria:
 
 
 def posterior_entropy(smoothed: np.ndarray, mask: np.ndarray | None = None) -> float:
-    """`H(gamma) = -sum_t sum_s gamma_t(s) log gamma_t(s)` over unmasked steps (`0 log 0 = 0`)."""
+    """`H(gamma) = -sum_t sum_i gamma_t(i) log gamma_t(i)` over unmasked steps (`0 log 0 = 0`).
+
+    Args:
+        smoothed: `(T, N)` smoothed regime posterior `gamma_t(i)`; ICL needs the regimes, not the expanded
+            or `(regime, elapsed)` states (ST-69).
+        mask: optional `(T, M)` observation mask; steps with a masked series are dropped.
+
+    Returns:
+        The entropy in nats.
+    """
     gamma = np.asarray(smoothed, dtype=float)
     if mask is not None:
         gamma = gamma[np.asarray(mask).all(axis=-1)]

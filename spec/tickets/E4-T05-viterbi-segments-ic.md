@@ -10,7 +10,7 @@ Provide the most likely expanded path, its regime segments, and the information 
 ## Context (self-contained)
 - Viterbi (log-space max-product) in `engine/viterbi.py`: forward scan `δ_t(s) = ℓ_t(s) + max_{s'}[δ_{t−1}(s') + log A_t(s', s)]`, store argmax `ψ_t (T, S)` (int32, acceptable memory `T·S`), backtrack with a reverse scan → `path (T,)` expanded states. Regime path `regime_of[path]`.
 - `segments(regime_path) -> list[(start, end, regime)]` with `end` inclusive, RLE in NumPy (outside jit).
-- Information criteria in `engine/criteria.py`: `p = ParamManager.n_free`; `AIC = 2p − 2ℓ`, `BIC = p log T − 2ℓ`, `ICL = BIC + 2·H(γ)` where `H(γ) = −Σ_t Σ_s γ_t(s) log γ_t(s)` (entropy of the smoothed expanded posterior; use `xlogy`), `T` = number of unmasked steps.
+- Information criteria in `engine/criteria.py`: `p = ParamManager.n_free`; `AIC = 2p − 2ℓ`, `BIC = p log T − 2ℓ`, `ICL = BIC + 2·H(γ)` where `H(γ) = −Σ_t Σ_i γ_t(i) log γ_t(i)` (entropy of the smoothed **regime** posterior, phases summed out; use `xlogy`), `T` = number of unmasked steps.
 
 ## Creates
 - `src/regimekit/engine/viterbi.py`, `src/regimekit/engine/criteria.py`
