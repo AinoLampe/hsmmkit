@@ -10,7 +10,10 @@ jump counts
 * **durations**: nonparametric pmfs by the censored maximizer (below); geometric durations in closed form
   `a = n / (n + sum (d - 1) (eta + eta_first + eta_censored))`, `rate = -log(1 - a) / dt`; every other
   family (and each member of a per-state mix) by weighted maximum likelihood with damped Newton steps;
-* **initial distribution**: `free` -> `rho ~ rho_post`.
+* **initial distribution**: `free` -> `rho ~ rho_post` (+ Dirichlet pseudo-counts under `use_priors`).
+
+Under `use_priors` the monitored objective is the log-posterior; a prior the closed-form jump or nonparametric
+updates cannot honour (anything but a Dirichlet on the whole spec) is refused (ST-72).
 
 **Censored nonparametric pmf.** With `S(d) = sum_{d' >= d} p(d')` the expected complete-data objective is
 `Q(p) = sum_d c_d log p_d + sum_d w_d log S(d) - n_first log mu(p)`, where `c = eta + prior`, `w =
@@ -53,6 +56,8 @@ from hsmmkit.engine.explicit_duration import ExplicitDurationEngine
 from hsmmkit.estimation import ecm
 from hsmmkit.estimation.em import MONOTONE_SLACK, EMEstimator, Plan, log_prior_of
 from hsmmkit.estimation.mstep import (
+    _block_specs,
+    _dirichlet_alpha,
     _has_prior,
     _plain,
     apply_modes,
@@ -137,10 +142,9 @@ def censored_pmf(p0: Array, c: Array, w: Array, n_first: Array) -> Array:
 
 
 def _dirichlet_extra(spec: ModelSpec, name: str, use_priors: bool) -> float:
-    for s in spec.param_specs:
-        if s.name == name and s.mode == "prior" and getattr(s.prior, "alpha", None) is not None:
-            return float(s.prior.alpha) - 1.0 if use_priors else 0.0  # type: ignore[union-attr]
-    return 0.0
+    """The Dirichlet pseudo-counts `alpha - 1` of `name` under MAP (0 without one)."""
+    alpha = _dirichlet_alpha(spec, name)
+    return alpha - 1.0 if (use_priors and alpha is not None) else 0.0
 
 
 def _members(spec: ModelSpec) -> list[tuple[Any, str, slice]]:
@@ -219,6 +223,9 @@ def _neg_member(
     value = _q_member(family, cand, stats, rows, keep_rows, pb, entry)
     if use_priors:
         value = value + manager.log_prior(cand)
+        extra = getattr(family, "log_prior_extra", None)  # as ECM's block prior (ST-72)
+        if extra is not None:
+            value = value + extra(cand)
     return -value
 
 
@@ -355,6 +362,31 @@ def _entry(spec: ModelSpec, pb: PaddedBatch) -> bool:
     return bool(pb.cov_duration.shape[-1] > 0 and getattr(spec.duration, "cov_idx", ()))
 
 
+def _check_gem_priors(spec: ModelSpec) -> None:
+    """MAP-GEM: refuse a prior that a closed-form GEM update would silently drop (ST-72).
+
+    The jump rows and nonparametric pmfs are updated in closed form, which honours a Dirichlet prior on
+    the whole spec (its pseudo-counts) and nothing else.
+
+    Raises:
+        ConfigError: another prior on the transition or on a nonparametric duration.
+    """
+    if _has_prior(_block_specs(spec, "transition."), except_dirichlet=("transition.pi_rows",)):
+        raise ConfigError(
+            "GEM supports only a Dirichlet prior on the jump probabilities (use method: em or map)",
+            path="model.transition.prior",
+        )
+    for family, prefix, _ in _members(spec):
+        if not isinstance(family, NonparametricDuration):
+            continue
+        own = tuple(s for s in spec.param_specs if s.name.startswith(prefix))
+        if _has_prior(own, except_dirichlet=(f"{prefix}logits",)):
+            raise ConfigError(
+                "GEM supports only a Dirichlet prior on a nonparametric duration pmf (use method: map)",
+                path="model.duration.prior",
+            )
+
+
 def check_gem_supported(spec: ModelSpec) -> None:
     """Raise `ConfigError` for the structures GEM does not handle in this ticket."""
     if spec.engine != "explicit":
@@ -415,6 +447,8 @@ class GEMEstimator(EMEstimator):
         return ExplicitDurationEngine()
 
     def _plan(self, spec: ModelSpec, pb: PaddedBatch, use_priors: bool = False) -> Plan:
+        if use_priors:
+            _check_gem_priors(spec)
         emission = dict(block_plan(spec, pb, use_priors))["emission"]
         name = type(spec.duration).__name__
         kind = {"NonparametricDuration": "censored-pmf", "GeometricDuration": "geometric"}.get(name, "newton")
