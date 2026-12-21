@@ -63,11 +63,42 @@ def test_st69_icl_expanded_equals_explicit(tmp_path: Path, data: Any) -> None:  
     assert px.icl - px.bic == pytest.approx(2.0 * ent, rel=1e-6)
 
 
-def test_st69_icl_invariant_to_phase_count(tmp_path: Path, data: Any) -> None:  # noqa: ANN401
-    """NB `r = 3` versus geometric: the entropy term equals `2 H(regime posterior)`, below `2 T log N`.
+@pytest.fixture(scope="module")
+def separated() -> Any:  # noqa: ANN401
+    """Ten 20-step sojourns at -50 / +50 with unit noise: the regime of every step is certain."""
+    from tests.helpers.engine_fixtures import make_dataset
 
-    Counting the phase entropy (before ST-69) made the NB entropy term exceed the regime bound.
+    rng = np.random.default_rng(0)
+    z = np.repeat(np.tile([0, 1], 5), 20)
+    y = np.where(z == 0, -50.0, 50.0) + rng.normal(size=z.size)
+    return dataclasses.replace(make_dataset(y[:, None], np.ones(z.size)), clock="steps")
+
+
+def _separated_theta(theta: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **theta,
+        "emission.mean": jnp.array([[-50.0], [50.0]]),
+        "emission.scale": jnp.array([[1.0], [1.0]]),
+    }
+
+
+def test_st69_icl_invariant_to_phase_count(tmp_path: Path, separated: Any) -> None:  # noqa: ANN401
+    """Same (certain) regime posterior, `r = 1` (geometric) versus `r = 3` (NB): the same ICL - BIC.
+
+    Before ST-69 the NB entropy term also counted the phase entropy (more than 20 nats here).
     """
+    spec_g, theta_g = em_models.build(tmp_path, "gaussian", "geometric")
+    spec_nb, theta_nb = em_models.build(tmp_path, "gaussian", "negbin")
+    post_g = decode(_fit(spec_g, _separated_theta(theta_g), separated), separated)
+    post_nb = decode(_fit(spec_nb, _separated_theta(theta_nb), separated), separated)
+    np.testing.assert_allclose(post_g.smoothed, post_nb.smoothed, atol=1e-10)
+    assert abs((post_g.icl - post_g.bic) - (post_nb.icl - post_nb.bic)) < 1e-6
+    assert post_nb.icl - post_nb.bic < 1e-6  # regime entropy ~ 0: ICL ~ BIC even with NB phases
+    assert _regime_entropy(np.asarray(post_nb.augmented.smoothed)) > 10.0  # phases stay uncertain
+
+
+def test_st69_icl_term_is_twice_the_regime_entropy(tmp_path: Path, data: Any) -> None:  # noqa: ANN401
+    """NB `r = 3` on overlapping regimes: the entropy term equals `2 H(regime posterior) <= 2 T log N`."""
     spec_nb, theta_nb = em_models.build(tmp_path, "gaussian", "negbin")
     post = decode(_fit(spec_nb, theta_nb, data), data)
     ent = _regime_entropy(post.smoothed)
@@ -78,30 +109,15 @@ def test_st69_icl_invariant_to_phase_count(tmp_path: Path, data: Any) -> None:  
     assert phase_ent > ent  # the representation entropy that is no longer counted
 
 
-def test_st69_icl_regime_certain_is_near_bic(tmp_path: Path) -> None:
-    """Perfectly separated regimes: regime entropy ~ 0, so ICL ~ BIC even with NB phases."""
-    spec, theta = em_models.build(tmp_path, "gaussian", "negbin")
-    rng = np.random.default_rng(0)
-    z = np.repeat(np.tile([0, 1], 5), 20)
-    y = np.where(z == 0, -50.0, 50.0) + rng.normal(size=z.size)
-    from tests.helpers.engine_fixtures import make_dataset
-
-    sep = dataclasses.replace(make_dataset(y[:, None], np.ones(z.size)), clock="steps")
-    theta = {
-        **theta,
-        "emission.mean": jnp.array([[-50.0], [50.0]]),
-        "emission.scale": jnp.array([[1.0], [1.0]]),
-    }
-    post = decode(_fit(spec, theta, sep), sep)
-    assert post.icl - post.bic < 1e-6
-    assert _regime_entropy(np.asarray(post.augmented.smoothed)) > 10.0  # phases stay uncertain
-
-
-def test_st69_batched_decode_uses_regime_entropy(tmp_path: Path, data: Any) -> None:  # noqa: ANN401
-    """The batched decode path computes the same ICL as the single-sequence path."""
-    spec, theta = em_models.build(tmp_path, "gaussian", "negbin")
+@pytest.mark.parametrize("engine", ["expanded", "explicit"])
+def test_st69_batched_decode_uses_regime_entropy(tmp_path: Path, data: Any, engine: str) -> None:  # noqa: ANN401
+    """`B = 2` with unequal lengths (padding): each batched ICL equals the single-sequence ICL."""
+    kw: dict[str, Any] = {} if engine == "expanded" else {"engine": "explicit", "d_max": 120}
+    spec, theta = em_models.build(tmp_path, "gaussian", "negbin", **kw)
     fit = _fit(spec, theta, data)
-    single = decode(fit, data)
-    batched = decode(fit, SequenceBatch.of(data))
-    assert batched[0].icl == pytest.approx(single.icl, rel=1e-10)
-    assert single.icl - single.bic == pytest.approx(2.0 * _regime_entropy(single.smoothed), rel=1e-9)
+    short = dataclasses.replace(em_models.dataset("gaussian", 90, 5), clock="steps")
+    batched = decode(fit, SequenceBatch((data, short)))
+    for res, ds in zip(batched, (data, short), strict=True):
+        single = decode(fit, ds)
+        assert res.icl == pytest.approx(single.icl, rel=1e-10)
+        assert single.icl - single.bic == pytest.approx(2.0 * _regime_entropy(single.smoothed), rel=1e-9)
