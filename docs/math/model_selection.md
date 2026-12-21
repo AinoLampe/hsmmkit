@@ -14,8 +14,8 @@ $$
 where `H(\gamma) = -\sum_t \sum_i \gamma_{t,i} \log \gamma_{t,i}` is the entropy of the smoothed posterior over the
 regimes `i` (the phases of the expanded engine and the elapsed times of the explicit engine are summed out first:
 they belong to the duration representation, not to the classification): ICL penalizes models whose regimes overlap,
-and it is the same for both engines and for any phase count when the regime posterior is the same. All three are computed by `decode` and by the
-`aic`, `bic`, `icl` backtest metrics (lower is better). The number of regimes and the phase counts `r_i` are
+and it is the same for both engines and for any phase count when the regime posterior is the same. All three are
+computed by `decode` and by the `aic`, `bic`, `icl` backtest metrics (lower is better). The number of regimes and the phase counts `r_i` are
 hyperparameters, chosen by these criteria and by the out-of-sample scores, not by gradient.
 
 ## Out-of-sample criteria
