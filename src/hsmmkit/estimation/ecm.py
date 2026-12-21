@@ -6,8 +6,8 @@ blocks fixed. A block is a name prefix (`emission.`, `duration.`, `transition.`)
 coordinates `u_b` (`ParamManager` over the block's specs, so ties and orderings are handled by the layout)
 are moved by a few BFGS iterations on `-Q_b(theta(u_b))` (plus `log p` when `use_priors`, the
 MAP convention of
-`estimation.objective`), and the step is accepted only if the objective decreased: ECM never decreases the
-log-likelihood.
+`estimation.objective`), and the step is accepted only if the objective, re-evaluated at the candidate,
+did not increase: ECM never decreases the log-likelihood (the log-posterior with `use_priors`).
 
 `Q_e = sum_t sum_i gamma_ti log f_i(y_t | theta_e, z_t)`; `Q_d = sum_t sum_k [stay_tk log(1 - a_k(t)) +
 advance_tk log a_k(t)]`; `Q_pi = sum_t sum_r sum_j jump_trj log pi_rj(t)` (per-step counts, `keep_per_t`).

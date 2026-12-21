@@ -46,9 +46,15 @@ class DirichletPrior(eqx.Module):
     alpha: float = eqx.field(static=True)
 
     def log_prob(self, p: Array) -> Array:
-        """`sum((alpha - 1) * log(p))` per row, plus the Dirichlet normalizing constant."""
+        """`sum((alpha - 1) * log(p))` per row, plus the Dirichlet normalizing constant.
+
+        With `alpha = 1` (flat) the density is the constant alone, also at an entry `p = 0` (not
+        `0 * log 0 = nan`, with a zero gradient; ST-72).
+        """
         n = p.shape[-1]
         const = jsp_special.gammaln(n * self.alpha) - n * jsp_special.gammaln(self.alpha)
+        if self.alpha == 1.0:  # static: the kernel is 1
+            return jnp.sum(jnp.zeros(p.shape[:-1]) + const)
         per_row = jnp.sum((self.alpha - 1.0) * jnp.log(p), axis=-1) + const
         return jnp.sum(per_row)
 
