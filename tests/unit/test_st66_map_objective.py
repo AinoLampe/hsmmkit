@@ -16,6 +16,7 @@ import pytest
 from jax.scipy.optimize import minimize
 
 from hsmmkit.estimation import objective as obj_mod
+from hsmmkit.estimation.mcmc import _potential_fn
 from hsmmkit.estimation.objective import make_objective
 from hsmmkit.model.params import ParamManager
 from hsmmkit.model.params import manager as manager_mod
@@ -59,6 +60,7 @@ def _map_theta(case: Case, manager: ParamManager) -> dict[str, np.ndarray]:
         return obj_mod._objective(u, case.space, case.data, case.spec, case.engine, manager, True)
 
     res = minimize(fun, u0, method="BFGS", options={"maxiter": 500, "gtol": 1e-9})
+    assert float(jnp.linalg.norm(jax.grad(fun)(res.x))) < 1e-6  # a stationary point, whatever `status` says
     theta = manager.unflatten(res.x)
     return {k: np.asarray(v) for k, v in theta.items()}
 
@@ -121,3 +123,17 @@ def test_st66_density_of_u_keeps_the_log_det_term() -> None:
     with pytest.raises(ValueError, match="use_priors"):
         _objective(case, False, log_det=True)
     assert jnp.isfinite(dens.value(case.u0))
+
+
+def test_st66_mcmc_potential_is_the_negative_log_density_of_u() -> None:
+    """The NUTS potential keeps `-log|det dtheta/du|` (it samples `u`), unlike the MAP objective."""
+    case = make_case("gbm", "negbin", 1, priors=True, seed=3)
+    theta = case.manager.unflatten(case.u0)
+    loglik = float(case.engine.loglik(theta, case.spec, case.space, case.data))
+    lp = float(case.manager.log_prior(theta)) + float(
+        case.spec.transition.log_prior_extra(theta, case.space.layout)  # type: ignore[attr-defined]
+    )
+    ld = float(case.manager.log_det_jac(case.u0))
+    potential = _potential_fn(case.spec, case.space, case.engine, case.manager, case.data)  # type: ignore[arg-type]
+    assert ld != 0.0
+    assert float(potential(case.u0)) == pytest.approx(-loglik - lp - ld, abs=1e-10)
