@@ -1,12 +1,15 @@
 # Parameters: bijectors and priors
 
 Unconstrained parameters `u` map to constrained parameters `\theta` through a domain-specific
-bijector `g`, with the objective (E5-T01) correcting for the change of variables via the
-log-determinant-Jacobian:
+bijector `g`. The density of `u` implied by a prior on `\theta` contains the log-determinant-Jacobian:
 
 $$
-\theta = g(u), \qquad \log p(\theta) = \log p_{\text{prior}}(\theta) + \log \left| \det \frac{\partial \theta}{\partial u} \right|
+\theta = g(u), \qquad \log p_u(u) = \log p_{\text{prior}}(g(u)) + \log \left| \det \frac{\partial \theta}{\partial u} \right|
 $$
+
+Only samplers in `u`-space (MCMC) use `\log p_u`. Point estimators (MAP, ECM, GEM, the point blocks of VB)
+maximize `\log p_{\text{prior}}(\theta)` without the Jacobian, so their optimum is the mode in `\theta` and
+does not depend on the bijector (ADR-0028).
 
 ## Bijector table
 

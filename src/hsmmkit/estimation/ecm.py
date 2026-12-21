@@ -4,7 +4,7 @@ Concept refs: Part II §14.6 (ECM). Components without a closed-form M-step (a f
 covariate links, irregular steps, tied or ordered parameters) are updated one block at a time with the other
 blocks fixed. A block is a name prefix (`emission.`, `duration.`, `transition.`); its unconstrained
 coordinates `u_b` (`ParamManager` over the block's specs, so ties and orderings are handled by the layout)
-are moved by a few BFGS iterations on `-Q_b(theta(u_b))` (plus `log p + log|J|` when `use_priors`, the
+are moved by a few BFGS iterations on `-Q_b(theta(u_b))` (plus `log p` when `use_priors`, the
 MAP convention of
 `estimation.objective`), and the step is accepted only if the objective decreased: ECM never decreases the
 log-likelihood.
@@ -59,7 +59,7 @@ def ecm_block(
         th = {**theta, **sub.unflatten(u)}
         value = q_fn(th)
         if use_priors:
-            value = value + sub.log_prior(th) + sub.log_det_jac(u)
+            value = value + sub.log_prior(th)  # no log|J|: the mode in theta, not in u (ST-66)
         return -value
 
     start = neg(u0)

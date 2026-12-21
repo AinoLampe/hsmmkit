@@ -2,12 +2,19 @@
 
 Concept refs: §4.8 Objective, §6.3 item 2, §6.4.3. With `theta = manager.unflatten(u)`:
 
-    J(u) = -loglik(theta) - log p(theta) - log|det d theta / d u|      (use_priors=True, MAP)
-    J(u) = -loglik(theta)                                              (use_priors=False, MLE)
+    J(u) = -loglik(theta) - log p(theta)                                (use_priors=True, MAP)
+    J(u) = -loglik(theta)                                               (use_priors=False, MLE)
+    J(u) = -loglik(theta) - log p(theta) - log|det d theta / d u|       (log_det_jacobian=True, u-density)
 
 `log p` is `manager.log_prior(theta)` plus the transition model's `log_prior_extra` (the Dirichlet prior on
-`pi` when covariate logits are configured, E3-T05). `log|det|` is the change of variables from the
-constrained `theta` to the unconstrained `u`, so the MAP estimate is the mode in `theta`-space's density.
+`pi` when covariate logits are configured, E3-T05).
+
+The MAP objective has **no** change-of-variables term (ST-66, ADR-0028). A mode is invariant under a
+bijection only when the density is *not* transformed: `u* = argmin J(u)` maps to `theta* = g(u*)`, the mode
+of `p(theta | y)`, for every bijector `g`. Adding `log|det dtheta/du|` would turn `J` into the negative
+log-density of `u` instead; its minimizer depends on the parametrization and acts as a hidden prior (a
+`softplus` positive parameter gets `log sigmoid(u)`, a `simplex_ref` row gets an implicit `Dirichlet(2)`).
+That density is what a sampler in `u`-space needs: `log_det_jacobian=True` is for MCMC (NUTS) only.
 
 `data` is a pytree *argument* of the jitted functions (not static), so folds with equal shapes reuse one
 compilation. Everything in `data` that is only static bookkeeping (`times`, `prep_stats`, `snapshot_ids`;
@@ -92,15 +99,19 @@ def _objective(
     engine: InferenceEngine,
     manager: ParamManager,
     use_priors: bool,
+    log_det_jacobian: bool = False,
 ) -> Array:
+    """`J(u)`; `log_det_jacobian=True` (with `use_priors`) gives the negative log-density of `u` (MCMC)."""
     theta = manager.unflatten(u)
     value = -engine.loglik(theta, spec, space, data)  # type: ignore[arg-type]  # a BatchedEngine takes a PaddedBatch
     if use_priors:
-        value = value - _log_prior(theta, spec, space, manager) - manager.log_det_jac(u)
+        value = value - _log_prior(theta, spec, space, manager)
+        if log_det_jacobian:
+            value = value - manager.log_det_jac(u)
     return value
 
 
-_STATIC = ("spec", "engine", "manager", "use_priors")
+_STATIC = ("spec", "engine", "manager", "use_priors", "log_det_jacobian")
 
 
 @partial(jax.jit, static_argnames=_STATIC)
@@ -112,8 +123,9 @@ def _value(
     engine: InferenceEngine,
     manager: ParamManager,
     use_priors: bool,
+    log_det_jacobian: bool,
 ) -> Array:
-    return _objective(u, space, data, spec, engine, manager, use_priors)
+    return _objective(u, space, data, spec, engine, manager, use_priors, log_det_jacobian)
 
 
 @partial(jax.jit, static_argnames=_STATIC)
@@ -125,8 +137,9 @@ def _value_and_grad(
     engine: InferenceEngine,
     manager: ParamManager,
     use_priors: bool,
+    log_det_jacobian: bool,
 ) -> tuple[Array, Array]:
-    return jax.value_and_grad(_objective)(u, space, data, spec, engine, manager, use_priors)
+    return jax.value_and_grad(_objective)(u, space, data, spec, engine, manager, use_priors, log_det_jacobian)
 
 
 @partial(jax.jit, static_argnames=("spec", "engine", "manager"))
@@ -151,7 +164,9 @@ class Objective(eqx.Module):
         engine: Inference engine providing `loglik` (static).
         manager: `ParamManager` mapping `u` to `theta` (static).
         data: The default dataset; `value`/`value_and_grad` accept another one of the same shapes.
-        use_priors: MAP (priors and log-det-Jacobian) when `True`, MLE when `False` (static).
+        use_priors: MAP (log-likelihood plus log-prior) when `True`, MLE when `False` (static).
+        log_det_jacobian: add `log|det dtheta/du|` (the density of `u`, for samplers in `u`-space); `False`
+            for every point estimator (static).
     """
 
     spec: ModelSpec = eqx.field(static=True)
@@ -160,6 +175,7 @@ class Objective(eqx.Module):
     manager: ParamManager = eqx.field(static=True)
     data: Data
     use_priors: bool = eqx.field(static=True)
+    log_det_jacobian: bool = eqx.field(static=True, default=False)
 
     @property
     def n_free(self) -> int:
@@ -169,14 +185,16 @@ class Objective(eqx.Module):
     def value(self, u: Array, data: Data | None = None) -> Array:
         """`J(u)` (0-d), jitted; `data` overrides the bound dataset (same shapes reuse the compilation)."""
         d = _canonical(self.data if data is None else data)
-        out: Array = _value(u, self.space, d, self.spec, self.engine, self.manager, self.use_priors)
+        out: Array = _value(
+            u, self.space, d, self.spec, self.engine, self.manager, self.use_priors, self.log_det_jacobian
+        )
         return out
 
     def value_and_grad(self, u: Array, data: Data | None = None) -> tuple[Array, Array]:
         """`(J(u), dJ/du)`, jitted. The caller checks finiteness with `check_finite`."""
         d = _canonical(self.data if data is None else data)
         out: tuple[Array, Array] = _value_and_grad(
-            u, self.space, d, self.spec, self.engine, self.manager, self.use_priors
+            u, self.space, d, self.spec, self.engine, self.manager, self.use_priors, self.log_det_jacobian
         )
         return out
 
@@ -194,8 +212,11 @@ def make_objective(
     manager: ParamManager,
     data: Data,
     use_priors: bool,
+    log_det_jacobian: bool = False,
 ) -> Objective:
     """Bind the pieces into an `Objective`.
+
+    `log_det_jacobian=True` (MCMC only) adds the change-of-variables term; point estimators leave it off.
 
     Warns once when `spec.engine == "explicit"` and `data` sits on an irregular grid (the explicit engine
     would warn on every call, but under `jit` its own check cannot see concrete `dt`).
@@ -206,7 +227,17 @@ def make_objective(
             UserWarning,
             stacklevel=2,
         )
-    return Objective(spec=spec, space=space, engine=engine, manager=manager, data=data, use_priors=use_priors)
+    if log_det_jacobian and not use_priors:
+        raise ValueError("log_det_jacobian=True needs use_priors=True (the density of u under the prior)")
+    return Objective(
+        spec=spec,
+        space=space,
+        engine=engine,
+        manager=manager,
+        data=data,
+        use_priors=use_priors,
+        log_det_jacobian=log_det_jacobian,
+    )
 
 
 def check_finite(value: Array, grad: Array, u: Array, names: list[str]) -> None:

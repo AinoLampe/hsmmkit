@@ -2,9 +2,11 @@
 
 Concept refs: Part II §14.9 (a), §15.5 (`bayes`), §19 #15. The states are marginalized by the forward
 algorithm, so the target is
-`log_joint(u) = sum_b loglik_b(theta(u)) + log p(theta(u)) + log|d theta / d u|`, the negated MAP
-objective of `estimation.objective` (`use_priors` is required). NumPyro's NUTS samples `u`
-(`potential_fn(u) = -log_joint(u)`); every chain starts from the MAP optimum plus Gaussian jitter. Draws are
+`log_joint(u) = sum_b loglik_b(theta(u)) + log p(theta(u)) + log|d theta / d u|`, the negated objective of
+`estimation.objective` with `use_priors` (required) and `log_det_jacobian=True`: unlike the MAP objective it
+contains the change-of-variables term, because the sampler draws `u`, not `theta` (ST-66, ADR-0028).
+NumPyro's NUTS samples `u` (`potential_fn(u) = -log_joint(u)`); every chain starts from the MAP optimum plus
+Gaussian jitter. Draws are
 mapped back to the constrained `theta` and returned as ArviZ posterior draws (`FitResult.posterior_samples`).
 
 Free parameters without a prior make the posterior improper: with `estimation.mcmc.default_priors: true` the
@@ -181,7 +183,7 @@ class MCMCEstimator:
         )
         engine = BatchedEngine(base)
         pb = batch.padded()
-        objective = make_objective(spec, space, engine, manager, pb, use_priors=True)
+        objective = make_objective(spec, space, engine, manager, pb, use_priors=True, log_det_jacobian=True)
 
         # --- starting point: the MAP optimum (the MAP restarts of the configuration) -----------------
         map_cfg = cfg.model_copy(update={"method": "map"})
@@ -314,7 +316,7 @@ class MCMCEstimator:
         infer = optional_import("numpyro.infer", extra="bayes")
 
         def potential(u: Array) -> Array:
-            return _objective(u, space, pb, spec, engine, manager, True)  # type: ignore[arg-type]
+            return _objective(u, space, pb, spec, engine, manager, True, True)  # type: ignore[arg-type]
 
         n = int(u_map.shape[0])
         chains = m_cfg.chains

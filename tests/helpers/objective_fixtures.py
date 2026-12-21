@@ -59,13 +59,14 @@ def make_case(
     seed: int = 0,
     priors: bool = False,
     dirichlet_alpha: float | None = None,
+    n_states: int | None = None,
 ) -> Case:
     """Build a case; `emission` in gbm/student_t, `duration` in geometric/negbin/gamma (explicit engine).
 
     Transition covariates need `N >= 3` (with `N = 2` the only target has no free logit), so those cases
-    use three regimes; all others use two.
+    use three regimes; all others use two unless `n_states` is given.
     """
-    n = 3 if cov_tr else 2
+    n = n_states if n_states is not None else (3 if cov_tr else 2)
     rng = np.random.default_rng(seed)
     explicit = duration == "gamma"
     if explicit and order != 1:

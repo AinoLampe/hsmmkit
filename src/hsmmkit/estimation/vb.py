@@ -26,7 +26,7 @@ geometric / negative-binomial durations, jump rows (also under a topology withou
 other block is a *point* block (VB-EM hybrid, E13-T05b): its parameters stay point estimates, updated by the
 ECM
 conditional step of E13-T02b on the current expected counts, its log-weights in the E-step are its log-density
-at the point estimate, and its contribution to the ELBO is `log p(theta) + log|J|` at the point estimate (the
+at the point estimate, and its contribution to the ELBO is `log p(theta)` at the point estimate (the
 bound of a partially collapsed objective; it is still non-decreasing).
 
 After convergence a regime whose expected occupancy `sum gamma / sum T` is below `estimation.vb.prune_below`
@@ -330,7 +330,7 @@ class _Context:
         ]
 
     def _log_prior_point(self, point: Params) -> Array:
-        """`log p(theta) + log|J|` of the point blocks (the term ECM maximizes with `use_priors`)."""
+        """`log p(theta)` of the point blocks (what ECM maximizes with `use_priors`; no `log|J|`, ST-66)."""
         total = jnp.zeros(())
         for prefix in self._point_prefixes():
             specs = tuple(s for s in self.spec.param_specs if s.name.startswith(prefix))
@@ -339,7 +339,7 @@ class _Context:
             manager = ParamManager(specs)
             if manager.n_free == 0:
                 continue
-            total = total + manager.log_prior(point) + manager.log_det_jac(manager.flatten(point))
+            total = total + manager.log_prior(point)
         return total
 
     def _ecm(self, point: Params, stats: ExpandedEStats, pb: PaddedBatch) -> Params:

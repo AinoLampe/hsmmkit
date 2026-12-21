@@ -1,24 +1,32 @@
 # Estimation
 
-MAP estimation (ADR-0005) maximizes the log-posterior in the unconstrained parameterization `u` (parameters
-section):
+MAP estimation (ADR-0005) maximizes the log-posterior of $\theta$, searching over the unconstrained
+parameterization `u` (parameters section):
 
 $$
-\hat{u} = \arg\max_u \; \log p(y_{1:T} \mid \theta = g(u)) + \log p_{\text{prior}}(\theta) + \log\left|\det \frac{\partial \theta}{\partial u}\right|
+\hat{u} = \arg\max_u \; \log p(y_{1:T} \mid \theta = g(u)) + \log p_{\text{prior}}(g(u)), \qquad \hat\theta = g(\hat u)
 $$
+
+The objective has no change-of-variables term (ADR-0028): the mode of a density is invariant under a
+bijection only when the density itself is not transformed, so $\hat\theta$ is the mode of $p(\theta \mid y)$
+whatever bijector `g` is used. Adding $\log|\det \partial\theta/\partial u|$ would give the mode of the
+density of `u` instead, which depends on the parametrization and acts as a hidden prior (an implicit
+$\mathrm{Dirichlet}(2)$ on every `simplex_ref` row, $\log\sigma(u)$ on every `softplus` parameter). Without
+priors (`mode: none` on every parameter) MAP therefore equals the MLE.
 
 ## The objective (E5-T01)
 
 `estimation/objective.py` builds the scalar the optimizers minimize, for any family and engine:
 
 $$
-J(u) = -\ell(\theta(u)) - \log p(\theta(u)) - \log\left|\det \frac{\partial \theta}{\partial u}\right| \quad(\text{MAP}),
+J(u) = -\ell(\theta(u)) - \log p(\theta(u)) \quad(\text{MAP}),
 \qquad J(u) = -\ell(\theta(u)) \quad(\text{MLE, } \texttt{use\_priors=False}).
 $$
 
-$\ell$ is `engine.loglik`, $\log p$ is `ParamManager.log_prior` plus the transition model's own extra term (the
-Dirichlet prior on the jump matrix when covariate logits are configured), and the last term is the
-change of variables from the constrained $\theta$ to the unconstrained $u$. `make_objective(spec, space, engine,
+$\ell$ is `engine.loglik` and $\log p$ is `ParamManager.log_prior` plus the transition model's own extra term
+(the Dirichlet prior on the jump matrix when covariate logits are configured). Only the MCMC estimator, which
+samples `u`, adds the change of variables $-\log|\det \partial\theta/\partial u|$
+(`make_objective(..., log_det_jacobian=True)`). `make_objective(spec, space, engine,
 manager, data, use_priors)` returns an `Objective` with jitted `value(u)` and `value_and_grad(u)`; `spec`,
 `engine` and `manager` are static, `space` and `data` are pytree arguments. Passing another dataset of the same
 shapes (`value_and_grad(u, data=fold)`) reuses the compilation: the static bookkeeping in `PreparedDataset`

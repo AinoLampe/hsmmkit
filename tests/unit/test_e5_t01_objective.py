@@ -51,7 +51,11 @@ def test_e5_t01_mle_value_equals_negative_loglik_bitwise(emission: str, duration
 def test_e5_t01_map_value_decomposes_into_loglik_prior_and_log_det(
     emission: str, duration: str, order: int, kwargs: dict[str, object]
 ) -> None:
-    """AC3: `J = -loglik - log_prior - log_det_jac`, with the transition's extra Dirichlet term included."""
+    """AC3 (amended by ST-66 / ADR-0028): MAP `J = -loglik - log_prior`, no log-det-Jacobian.
+
+    The transition's extra Dirichlet term is included; the density of `u` (`log_det_jacobian=True`, MCMC only)
+    adds `-log_det_jac`.
+    """
     case = make_case(emission, duration, order, priors=True, seed=5, **kwargs)  # type: ignore[arg-type]
     theta = case.manager.unflatten(case.u0)
     loglik = float(case.engine.loglik(theta, case.spec, case.space, case.data))
@@ -67,9 +71,15 @@ def test_e5_t01_map_value_decomposes_into_loglik_prior_and_log_det(
 
     mle = float(build(case, use_priors=False).value(case.u0))
     mapv = float(build(case, use_priors=True).value(case.u0))
+    dens_u = float(
+        make_objective(
+            case.spec, case.space, case.engine, case.manager, case.data, True, log_det_jacobian=True
+        ).value(case.u0)
+    )
     assert mle == pytest.approx(-loglik, abs=1e-12)
-    assert mapv == pytest.approx(-loglik - log_prior - log_det, abs=1e-10)
-    assert mapv - mle == pytest.approx(-log_prior - log_det, abs=1e-10)
+    assert mapv == pytest.approx(-loglik - log_prior, abs=1e-10)
+    assert mapv - mle == pytest.approx(-log_prior, abs=1e-10)
+    assert dens_u == pytest.approx(-loglik - log_prior - log_det, abs=1e-10)
 
 
 def test_e5_t01_check_finite_names_the_first_offending_coordinate() -> None:

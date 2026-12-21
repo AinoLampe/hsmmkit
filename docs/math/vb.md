@@ -27,7 +27,7 @@ Expanded engine and `initial_state: uniform` only.
 and free, untied, unordered parameters. Every other block (covariate links, Student-t, irregular steps, fixed /
 bounded / tied / ordered parameters) is a *point* block: its parameters are point estimates, updated by the ECM
 conditional step on the expected counts of the current `q(s)`; the E-step uses its log-density at the point estimate
-and the ELBO contains `log p(theta) + log|J|` at the point estimate instead of a KL term (the bound of a partially
+and the ELBO contains `log p(theta)` at the point estimate instead of a KL term (the bound of a partially
 collapsed objective; it is still non-decreasing). `diagnostics["vb"]["treatment"]` lists `conjugate` / `point` per
 component.
 

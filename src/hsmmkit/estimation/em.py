@@ -16,7 +16,8 @@ iterations. Monotonicity is asserted when `HSMMKIT_DEBUG=1` (or `debug=True`): a
 `1e-10` raises
 `NumericalError`. Multi-start follows MAP (`cfg.restarts` starts cycled over `cfg.init`, same keys, best final
 log-likelihood wins); `estimation.em.warm_start_from: map` runs EM from the MAP optimum instead. `use_priors`
-adds the Dirichlet pseudo-counts of the jump rows (closed form) or `log p + log|J|` (ECM blocks).
+adds the Dirichlet pseudo-counts of the jump rows (closed form) or `log p` (ECM blocks; no `log|J|`,
+ADR-0028).
 """
 
 from __future__ import annotations
