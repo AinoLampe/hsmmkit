@@ -31,6 +31,7 @@ from hsmmkit.data.batch import SequenceBatch
 from hsmmkit.estimation import fit as run_fit
 from hsmmkit.model.build import BuildInputs, build_model_spec_from
 from hsmmkit.model.dists import unpack_lower
+from hsmmkit.model.duration.gamma import GammaDuration
 from hsmmkit.model.params.manager import ParamManager
 from hsmmkit.presets import fixtures as fx
 
@@ -402,6 +403,12 @@ def _r11(seed: int, estimator: str, quick: bool) -> ExtReport:
 # --- R8: Poisson counts, gamma durations, irregular calendar grid -----------------------------
 
 
+def _gamma_steps_mean(shape: np.ndarray, scale_steps: np.ndarray) -> list[float]:
+    """Mean of `ceil(x)`, `x ~ Gamma(shape, scale_steps)`: the true mean sojourn in steps (ST-70)."""
+    theta = {"duration.shape": jnp.asarray(shape, float), "duration.scale": jnp.asarray(scale_steps, float)}
+    return [float(v) for v in np.asarray(GammaDuration().mean_sojourn(theta, 1.0))]
+
+
 def _r8(seed: int, estimator: str, quick: bool) -> ExtReport:
     tr = fx.R8_TRUTH
     frame = fx.simulate_r8(seed, 3000 if quick else 8000)
@@ -441,7 +448,8 @@ def _r8(seed: int, estimator: str, quick: bool) -> ExtReport:
     order = np.argsort(rate_hat)
     per_day = rate_hat[order] * nominal
     soj = np.asarray(spec.duration.mean_sojourn(res.params, nominal))[order] / nominal
-    soj_true = tr["shape"] * tr["scale_steps"]
+    # discretized truth: the simulator draws `ceil(gamma)` steps (ST-70), ~1/2 step above shape * scale
+    soj_true = _gamma_steps_mean(tr["shape"], tr["scale_steps"])
     checks: list[ExtCheck] = []
     for i in range(2):
         checks.append(_rel_check("rate", f"rate[{i}]", tr["rate_per_step"][i], float(per_day[i]), 0.1))
@@ -509,7 +517,7 @@ def _r10(seed: int, estimator: str, quick: bool) -> ExtReport:
     mean_hat = np.asarray(res.params["emission.mean"]).reshape(4, 2)
     sd_hat = np.asarray(res.params["emission.scale"]).reshape(4, -1)[:, 0]
     soj = np.asarray(spec.duration.mean_sojourn(res.params, 1.0))
-    soj_true = [tr["shape"][0] * tr["scale"][0], tr["shape"][1] * tr["scale"][1], tr["geometric_mean"]]
+    soj_true = [*_gamma_steps_mean(tr["shape"], tr["scale"]), tr["geometric_mean"]]
     checks: list[ExtCheck] = []
     for k in range(4):
         for a in range(2):
