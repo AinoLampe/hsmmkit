@@ -19,7 +19,8 @@ distribution is not restricted by the topology.
 A regime with no allowed target is **absorbing**. Expanded engine: its advance probability is forced to 0
 (`a_i(t) ≡ 0`: it never advances a phase and never exits); explicit engine: its sojourn pmf is `δ_{d, D_max}` and the
 final segment is right-censored (choose `d_max` at least the data length). The duration parameters of absorbing
-regimes are `fixed` (they are not part of `u`). A non-full topology identifies the order of the regimes, so
+regimes are `fixed` (they are not part of `u`). Simulated and forecast paths never leave an absorbing regime
+(both engines; the explicit-engine simulator and forecaster share one guarded jump draw, ST-68). A non-full topology identifies the order of the regimes, so
 `fit` does not relabel the states afterwards; generator mode (`transition.mode: generator`) needs the full topology.
 
 ## Symbols and code names
