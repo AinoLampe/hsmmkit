@@ -45,7 +45,7 @@ def test_st68_draw_jump_flags_an_absorbing_row_as_not_leavable() -> None:
 
 @pytest.mark.parametrize("n", [3, 5])
 def test_st68_draw_jump_keeps_the_random_stream(n: int) -> None:
-    """Leavable rows: `_draw_jump` is bitwise `categorical(key, log pi)` (the pre-ST-68 draw), for many keys."""
+    """Leavable rows: `_draw_jump` is bitwise `categorical(key, log pi)` (the pre-ST-68 draw)."""
     rng = np.random.default_rng(n)
     for k in range(40):
         pi = np.zeros(n)
