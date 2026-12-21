@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -16,19 +17,22 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hsmmkit.config.schema import DataSection, ForecastSection
+from hsmmkit.config.schema import DataSection, ForecastSection, parse_project_config
 from hsmmkit.data.contracts import PreparedDataset, PrepStats
 from hsmmkit.data.prepare import Preparer
 from hsmmkit.data.sources import load_data
 from hsmmkit.engine.expanded_hmm import ExpandedHMMEngine
+from hsmmkit.engine.explicit_duration import ExplicitDurationEngine
 from hsmmkit.evaluation import backtest as bt
 from hsmmkit.evaluation.metrics.predictive import one_step_mixture_weights, predictive_regime_probs
+from hsmmkit.inference.covariate_forecasters import ARForecaster, FreezeForecaster
 from hsmmkit.inference.forecast import MonteCarloForecaster
+from hsmmkit.persistence.results import read_prepared
 from hsmmkit.project import NEXT_COVARIATES_FILE, Project
 from hsmmkit.testing.source_contract import FIXTURES
 from hsmmkit.utils.errors import ConfigError
-from tests.helpers.core_config import core_config
-from tests.helpers.engine_fixtures import Scenario, fit_of, make_scenario
+from tests.helpers.core_config import core_raw
+from tests.helpers.engine_fixtures import Scenario, fit_of, make_explicit_scenario, make_scenario
 
 # --- data layer -------------------------------------------------------------------------------------
 
@@ -162,6 +166,73 @@ def test_st71_malformed_next_row_is_refused() -> None:
             _mc(sc).forecast(fit_of(sc), sc.data, 1, 10, 0, next_covariates=bad)  # type: ignore[arg-type]
 
 
+def _explicit_duration_covariate_scenario(t_len: int = 40) -> Scenario:
+    """Explicit engine, gamma sojourns (mean 4 steps) whose scale depends on one entry-time covariate."""
+    sc = make_explicit_scenario(2, 60, t_len, family="gamma", n_cov_d=1, seed=5)
+    theta = {
+        **sc.theta,
+        "duration.shape": jnp.asarray([2.0, 2.0]),
+        "duration.scale": jnp.asarray([2.0, 2.0]),
+        "duration.c": jnp.asarray([[1.5], [1.5]]),
+    }
+    base = _duration_covariate_scenario(t_len).data
+    data = dataclasses.replace(
+        sc.data,
+        dt=base.dt,
+        nominal_dt=1.0,
+        clock="steps",
+        cov_duration=jnp.zeros((t_len, 1)),
+        cov_names=base.cov_names,
+        prep_stats=base.prep_stats,
+    )
+    return Scenario(sc.spec, sc.space, theta, data)
+
+
+def test_st71_explicit_forecast_starts_new_segments_with_the_next_row() -> None:
+    """Explicit engine: a segment entered at the first forecast step uses the next row's duration link.
+
+    The origin segment keeps its entry-time pmf, so step 1 does not depend on the next row (bitwise, same
+    random stream); steps 2..4 do (the new segments' sojourn scale is `2 exp(1.5 z)`).
+    """
+    sc = _explicit_duration_covariate_scenario()
+    cfg = ForecastSection(horizon=4, n_sim=20000, quantiles=[0.5])
+    mc = MonteCarloForecaster(sc.spec, sc.space, ExplicitDurationEngine(), FreezeForecaster(), cfg, {})
+    n_sim = 20000
+    probs = {
+        z: np.asarray(
+            mc.forecast(fit_of(sc), sc.data, 4, n_sim, 3, next_covariates=jnp.asarray([z])).regime_probs  # type: ignore[arg-type]
+        )
+        for z in (-2.0, 2.0)
+    }
+    np.testing.assert_array_equal(probs[-2.0][0], probs[2.0][0])
+    se = np.sqrt(0.25 / n_sim)
+    assert np.max(np.abs(probs[-2.0][1:] - probs[2.0][1:])) > 20 * se
+
+
+def test_st71_ar_covariate_path_starts_from_the_next_row() -> None:
+    """`ar` forecaster, `h = 3`: row 0 is the next row and row 1 continues the VAR(1) from it."""
+    sc = _duration_covariate_scenario()
+    rng = np.random.default_rng(1)
+    z = np.zeros((40, 1))
+    for t in range(1, 40):
+        z[t, 0] = 0.6 * z[t - 1, 0] + rng.normal()
+    data = dataclasses.replace(sc.data, cov_duration=jnp.asarray(z))
+    cfg = ForecastSection(horizon=3, n_sim=4000, quantiles=[0.5])
+    mc = MonteCarloForecaster(sc.spec, sc.space, ExpandedHMMEngine(), ARForecaster(), cfg, {})
+    z_next = np.asarray([2.5])
+    paths, _, kind = mc._cov_paths(data, 3, 4000, 0, next_covariates=z_next)
+    assert kind == "ar"
+    paths = np.asarray(paths)
+    np.testing.assert_array_equal(paths[:, 0, :], np.broadcast_to(z_next, (4000, 1)))
+    fitted = ARForecaster().fit(data)
+    assert fitted.c is not None
+    assert fitted.phi is not None
+    assert fitted.chol_cov is not None
+    expected = fitted.c + fitted.phi @ z_next
+    se = float(fitted.chol_cov[0, 0]) / np.sqrt(4000)
+    np.testing.assert_allclose(paths[:, 1, :].mean(axis=0), expected, atol=4 * se)
+
+
 # --- backtest ---------------------------------------------------------------------------------------
 
 
@@ -212,18 +283,85 @@ def test_st71_backtest_one_step_consistent_with_filter() -> None:
 # --- project ----------------------------------------------------------------------------------------
 
 
-def test_st71_project_reads_the_stored_next_row_for_its_dataset(tmp_path: Path) -> None:
-    """`next_covariates.json` serves the dataset it was written for; another origin or names get `None`."""
-    sc = _duration_covariate_scenario()
-    project = Project(core_config(tmp_path), out_dir=tmp_path / "out")
-    project.out_dir.mkdir(parents=True)
-    origin = str(np.asarray(sc.data.times)[-1])
+def _project(tmp_path: Path, time: bool) -> tuple[Project, pd.DataFrame]:
+    """A one-series project with one lag-1 transition covariate, 120 rows (business days or step index)."""
+    raw = core_raw(tmp_path)
+    source: dict[str, Any] = {"kind": "pandas", "observation_columns": ["y"], "covariate_columns": ["x"]}
+    if time:
+        source["time_column"] = "t"
+    raw["data"] = {
+        "source": source,
+        "clock": "steps",
+        "covariates": [{"name": "x", "lag": 1, "use_in": ["transition"], "max_staleness": 2}],
+    }
+    raw["model"]["transition"]["covariates"] = ["x"]
+    raw["estimation"]["max_iter"] = 5
+    rng = np.random.default_rng(0)
+    n = 120
+    frame = pd.DataFrame({"y": rng.normal(0.0, 0.01, n), "x": rng.normal(size=n)})
+    if time:
+        frame["t"] = pd.bdate_range("2020-01-01", periods=n)
+    return Project(parse_project_config(raw), out_dir=tmp_path / "out"), frame
+
+
+@pytest.mark.parametrize("time", [True, False])
+def test_st71_project_reads_the_stored_next_row_for_its_dataset(tmp_path: Path, time: bool) -> None:
+    """`load_data(write=True)` -> `read_prepared` (as the CLI does): the stored row is found for that dataset.
+
+    Step-index times come back from parquet as `datetime64[ns]`; the key is the same `int64` either way.
+    """
+    project, frame = _project(tmp_path, time)
+    data = project.load_data(obj=frame, write=True)
+    row = project.last_next_covariates
+    assert row is not None
+    back = read_prepared(project.out_dir / "prepared.parquet")
+    np.testing.assert_array_equal(project._next_covariates_for(back), row)
+    np.testing.assert_array_equal(project._next_covariates_for(data), row)  # in memory
+
+
+def test_st71_project_refuses_a_row_of_other_units_or_snapshots(tmp_path: Path) -> None:
+    """Same last time and names but other standardization or snapshots: the stored row is not used."""
+    project, frame = _project(tmp_path, True)
+    project.load_data(obj=frame, write=True)
+    back = read_prepared(project.out_dir / "prepared.parquet")
+    restat = dataclasses.replace(
+        back, prep_stats=dataclasses.replace(back.prep_stats, cov_std=back.prep_stats.cov_std * 2.0)
+    )
+    assert project._next_covariates_for(restat) is None
+    assert project._next_covariates_for(dataclasses.replace(back, snapshot_ids=("other",))) is None
     path = project.out_dir / NEXT_COVARIATES_FILE
-    path.write_text(json.dumps({"origin_time": origin, "names": ["z"], "values": [1.25]}), encoding="utf-8")
-    np.testing.assert_array_equal(project._next_covariates_for(sc.data), [1.25])
-    shorter = sc.data.window(0, 30)
-    assert project._next_covariates_for(shorter) is None  # another origin
-    path.write_text(json.dumps({"origin_time": origin, "names": ["w"], "values": [1.0]}), encoding="utf-8")
-    assert project._next_covariates_for(sc.data) is None  # other covariates
-    project.last_data, project.last_next_covariates = sc.data, np.asarray([0.5])
-    np.testing.assert_array_equal(project._next_covariates_for(sc.data), [0.5])  # the in-memory row wins
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**stored, "names": ["w"]}), encoding="utf-8")
+    assert project._next_covariates_for(back) is None  # other covariates
+
+
+def test_st71_project_fit_on_a_window_does_not_reuse_the_row_of_the_full_data(tmp_path: Path) -> None:
+    """`load_data` then `fit(full.window(0, 80))`: the row after the full data (39 steps ahead) is not used.
+
+    The forecast from the window falls back to its last row with a warning (no silent look-ahead).
+    """
+    project, frame = _project(tmp_path, True)
+    full = project.load_data(obj=frame)
+    assert project._next_covariates_for(full) is not None
+    short = full.window(0, 80)
+    fit = project.fit(short)
+    assert project.last_data is short
+    assert project._next_covariates_for(short) is None
+    with pytest.warns(UserWarning, match="next_covariates"):
+        project.forecast(fit, short, horizon=2, n_sim=8)
+
+
+def test_st71_project_forecast_uses_the_stored_row_without_a_warning(tmp_path: Path) -> None:
+    """End to end on step-index data, as the CLI runs it: no warning from a fresh `Project`.
+
+    `load_data(write=True)` runs in one `Project`; a fresh `Project` reads `prepared.parquet` and forecasts
+    with the stored row.
+    """
+    project, frame = _project(tmp_path, False)
+    project.load_data(obj=frame, write=True)
+    fresh = Project(project.config, out_dir=project.out_dir)
+    back = read_prepared(fresh.out_dir / "prepared.parquet")
+    fit = fresh.fit(back)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message=".*next_covariates.*")
+        fresh.forecast(fit, back, horizon=2, n_sim=8)

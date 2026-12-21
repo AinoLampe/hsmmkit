@@ -638,7 +638,8 @@ class ExpandedOnlineFilter:
             seed: RNG seed.
             quantiles: cumulative-return quantile levels.
             next_covariates: the `(K,)` standardized covariate row of the first forecast step, known at the
-                origin (ST-71; `MonteCarloForecaster.forecast`). Without it the last row of `data` stands in.
+                origin (ST-71; `MonteCarloForecaster.forecast`). Without it the last row of `data` stands in,
+                with a `UserWarning` (one step stale).
         """
         from hsmmkit.config.schema import ForecastSection
         from hsmmkit.inference.forecast import MonteCarloForecaster

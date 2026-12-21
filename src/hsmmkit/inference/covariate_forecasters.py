@@ -90,7 +90,7 @@ class ColumnMap:
         return {ep: select(getattr(self, ep)) for ep in _ENTRY_POINTS}
 
 
-def _unified_covariates(data: PreparedDataset) -> np.ndarray:
+def unified_covariates(data: PreparedDataset) -> np.ndarray:
     """`(T, K)` in `prep_stats.cov_names` order, reading each name from whichever block holds it."""
     names = data.prep_stats.cov_names
     t = int(data.observations.shape[0])
@@ -209,7 +209,7 @@ class BootstrapForecaster:
 
     def fit(self, data: PreparedDataset) -> BootstrapForecaster:
         """First differences of the unified covariates, training window only."""
-        z = _unified_covariates(data)[_train_window_mask(data)]
+        z = unified_covariates(data)[_train_window_mask(data)]
         return dataclasses.replace(self, diffs=np.diff(z, axis=0))
 
     def sample_paths(self, key: Array, h: int, n_sim: int, last: Array) -> Array:
@@ -245,7 +245,7 @@ class ARForecaster:
 
     def fit(self, data: PreparedDataset) -> ARForecaster:
         """OLS VAR(1) (or per-column AR(1) if `diagonal`), training window only."""
-        z = _unified_covariates(data)[_train_window_mask(data)]
+        z = unified_covariates(data)[_train_window_mask(data)]
         k = z.shape[1]
         x = np.column_stack([np.ones(z.shape[0] - 1), z[:-1]])
         y = z[1:]
