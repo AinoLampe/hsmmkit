@@ -43,7 +43,7 @@ from hsmmkit.estimation.results import FitResult
 from hsmmkit.interop.arviz import summary_table, to_inference_data
 from hsmmkit.model.lattice import has_identifiability_guard
 from hsmmkit.model.params.manager import ParamManager
-from hsmmkit.model.params.priors import CholeskyDiagPrior, LogNormalPrior, NormalPrior
+from hsmmkit.model.params.priors import LkjPrior, LogNormalPrior, NormalPrior
 from hsmmkit.plugins import REGISTRY, provenance_of
 from hsmmkit.statespace.builders import build_expanded, build_explicit
 from hsmmkit.utils.errors import ConfigError, NumericalError
@@ -81,7 +81,7 @@ def _default_prior(spec: ParamSpec) -> Any:  # noqa: ANN401
     if spec.domain == "nu_gt_2":
         return LogNormalPrior(mean_log=float(np.log(10.0)), sd=1.5)
     if spec.domain == "cholesky":
-        return CholeskyDiagPrior(LogNormalPrior(mean_log=0.0, sd=3.0))
+        return LkjPrior(eta=1.0, scale=LogNormalPrior(mean_log=0.0, sd=3.0))  # std devs x uniform C
     return None
 
 

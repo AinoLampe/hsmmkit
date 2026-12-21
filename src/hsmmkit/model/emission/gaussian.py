@@ -35,7 +35,6 @@ from hsmmkit.model.dists import (
 from hsmmkit.model.emission.base import BaseEmission, Support
 from hsmmkit.model.params import (
     DEFAULT_COEF_PRIOR,
-    CholeskyDiagPrior,
     DirichletPrior,
     LkjPrior,
     LogNormalPrior,
@@ -190,8 +189,8 @@ def _chol_spec_from_paramcfg(cfg: ParamCfg, n_states: int, n_series: int) -> Par
             )
         if cfg.prior.type == "lkj":
             prior = LkjPrior(eta=cfg.prior.eta if cfg.prior.eta is not None else 1.0)
-        else:  # a scalar prior acts on the diagonal of L
-            prior = CholeskyDiagPrior(base=_prior_from_cfg(cfg.prior, None))  # type: ignore[arg-type]
+        else:  # a scalar prior acts on the standard deviations, LKJ(1) (uniform) on the correlations (ST-76)
+            prior = LkjPrior(eta=1.0, scale=_prior_from_cfg(cfg.prior, None))  # type: ignore[arg-type]
     return _chol_spec(n_states, n_series, init, mode=cfg.mode, prior=prior)
 
 

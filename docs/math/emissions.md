@@ -99,8 +99,22 @@ $$y_t \mid i \sim \mathcal N\big(m_i(t)\,s(\Delta_t),\; \Sigma_i(t)\,s(\Delta_t)
 where `L_i` is lower triangular with a positive diagonal (`softplus` of the unconstrained value) and
 `s(Δ) = Δ` with `scale_by_dt`, else 1. The parameters are `emission.mean (N, M)` and the packed factors
 `emission.chol (N, M(M+1)/2)` (row-major lower triangle; the `cholesky` domain). The Itô correction subtracts
-`½ diag(Σ_i)` from the mean. A scalar prior (`lognormal`) on `chol` acts on the diagonal; `lkj` with `eta`
-is the LKJ prior on the correlation matrix.
+`½ diag(Σ_i)` from the mean.
+
+**Covariance prior (ST-76).** A prior on `chol` is a prior on `Σ = D C D` that factors into a prior on the standard
+deviations `s = sqrt(diag Σ)` and an LKJ prior on the correlation matrix `C`: `p(Σ) = Π_i p_s(s_i) · LKJ(C | η)`.
+`lkj` with `eta` sets `η` (flat on `s`); a scalar prior (`normal`, `lognormal`) is `p_s` with `η = 1` (uniform
+correlations). The density is evaluated in the free entries of `L` (`LkjPrior`, `lkj_cholesky_log_prob`):
+with `s_i = |L_i|` (row norms) and `L_C = diag(s)^{-1} L`,
+
+$$\log p(L) = \sum_i \log p_s(s_i) + \log \mathrm{LKJ}(C \mid \eta)
+  + \sum_{k=1}^{M} (M - k + 1) \log L_{C,kk} - \sum_{i=1}^{M} (i - 1) \log s_i .$$
+
+Derivation: row `i` of `L` is `s_i (x_i, sqrt(1 - |x_i|²))` in the free coordinates `x_i = L_C[i, :i-1]`; the map
+`(s_i, x_i) -> L_i` has Jacobian `s_i^{i-1} / L_{C,ii}`, and the off-diagonal entries of `C` map to the `x` with
+Jacobian `Π_k L_{C,kk}^{M-k}` (Stan's `lkj_corr_cholesky`, exponent `M - k + 2η - 2` together with `LKJ`). Both terms
+are needed for `η = 1` to be uniform on correlations and for `p_s` to be the marginal of the standard deviations.
+The former `CholeskyDiagPrior` (a scalar prior on `diag(L)`, i.e. on conditional standard deviations) is deprecated.
 
 Closed-form M-step (no covariates, no Itô): with `n = Σγ`, `w = Σγ s`, `S1 = Σγ y`, `S2 = Σγ y yᵀ / s`:
 `μ = S1 / w`, `Σ = (S2 − μ S1ᵀ − S1 μᵀ + w μ μᵀ) / n` (a relative jitter of `1e-10` is added before the
