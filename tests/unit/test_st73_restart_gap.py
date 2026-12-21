@@ -38,3 +38,23 @@ def test_st73_threshold_is_a_keyword() -> None:
     assert _restart_dispersion(_frame(1.0, 2.5), gap_nats=1.0)["warning"] is not None
     assert _restart_dispersion(_frame(1.0, 2.5))["warning"] is None
     assert _restart_dispersion(_frame(1.0, float("inf")))["value"] == 0.0
+
+
+def test_st73_only_converged_restarts_count() -> None:
+    """A restart stopped by `max_iter` 50 nats up is not multimodality when two converged restarts agree."""
+    frame = pd.DataFrame({"objective": [100.0, 100.5, 150.0], "converged": [True, True, False]})
+    entry = _restart_dispersion(frame)
+    assert entry["value"] == pytest.approx(0.5)
+    assert entry["warning"] is None
+    # fewer than two converged: every finite restart counts, and the warning says so
+    few = pd.DataFrame({"objective": [100.0, 150.0], "converged": [True, False]})
+    entry = _restart_dispersion(few)
+    assert entry["value"] == pytest.approx(50.0)
+    assert "unconverged" in str(entry["warning"])
+
+
+def test_st73_ties_and_the_boundary_are_silent() -> None:
+    """Label-permuted copies (gap 0) and a gap of exactly 2 nats (strict `>`) do not warn."""
+    assert _restart_dispersion(_frame(5.0, 5.0))["warning"] is None
+    assert _restart_dispersion(_frame(5.0, 7.0))["warning"] is None
+    assert _restart_dispersion(_frame(5.0, 7.0 + 1e-9))["warning"] is not None
