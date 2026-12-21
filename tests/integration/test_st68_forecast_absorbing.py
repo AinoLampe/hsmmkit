@@ -118,7 +118,7 @@ def test_st68_expanded_forecast_absorbing_stays(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("seed", [0, 1])
 def test_st68_non_absorbing_forecast_unchanged(tmp_path: Path, seed: int) -> None:
-    """Without absorbing regimes the explicit forecast runs as before (stream: `test_st68_draw_jump_keeps_...`)."""
+    """Without absorbing regimes the explicit forecast runs as before."""
     spec, theta = em_models.build(tmp_path, "gaussian", "geometric", engine="explicit", d_max=D_MAX)
     space = build_explicit(spec)
     paths = forecast_paths_explicit(
