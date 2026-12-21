@@ -40,12 +40,42 @@ def test_st67_stationary_exact_two_state() -> None:
     [
         ([[0.0, 1.0], [1.0, 0.0]], [0.5, 0.5]),
         ([[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]], [1 / 3, 1 / 3, 1 / 3]),
+        # periodic with a non-uniform answer: a uniform start is not a fixed point (old code: 1/3 each)
+        ([[0.0, 1.0, 0.0], [0.5, 0.0, 0.5], [0.0, 1.0, 0.0]], [0.25, 0.5, 0.25]),
     ],
 )
 def test_st67_stationary_periodic(p: list[list[float]], expected: list[float]) -> None:
-    """Periodic chains (power iteration oscillates) have their exact stationary distribution."""
+    """Periodic chains (plain power iteration oscillates) have their exact stationary distribution."""
     np.testing.assert_allclose(np.asarray(stationary_distribution(jnp.array(p))), expected, atol=1e-14)
     np.testing.assert_allclose(np.asarray(_stationary_jump(jnp.array(p))), expected, atol=1e-14)
+
+
+def test_st67_stationary_jump_persistent() -> None:
+    """Explicit-engine jump-chain helper, a slowly mixing chain (the lazy iteration under-converged)."""
+    a = jnp.array([[1 - 0.002, 0.002], [0.0005, 1 - 0.0005]])
+    np.testing.assert_allclose(np.asarray(_stationary_jump(a)), [0.2, 0.8], atol=1e-12)
+
+
+def test_st67_transient_state_zero_mass_and_finite_gradient() -> None:
+    """One transient state: zero mass; `_safe_log` keeps exact zeros at `-inf` without NaN gradients."""
+    from hsmmkit.statespace.builders import _safe_log
+
+    def chain(x: jax.Array) -> jax.Array:
+        return jnp.array([[1.0 - x, x, 0.0], [0.0, 0.9, 0.1], [0.0, 0.2, 0.8]])
+
+    pi = np.asarray(stationary_distribution(chain(jnp.asarray(0.3))))
+    np.testing.assert_allclose(pi, [0.0, 2 / 3, 1 / 3], atol=1e-12)
+
+    def f(x: jax.Array) -> jax.Array:
+        return jax.nn.logsumexp(_safe_log(stationary_distribution(chain(x))) + jnp.array([0.5, 1.0, -1.0]))
+
+    assert np.isfinite(float(jax.grad(f)(jnp.asarray(0.3))))
+
+    exact = jnp.array([0.0, 2 / 3, 1 / 3])
+    assert float(_safe_log(exact)[0]) == -np.inf
+    grad = np.asarray(jax.grad(lambda p: jax.nn.logsumexp(_safe_log(p) + jnp.array([0.5, 1.0, -1.0])))(exact))
+    assert np.all(np.isfinite(grad))
+    assert grad[0] == 0.0
 
 
 @settings(max_examples=60)
@@ -144,7 +174,7 @@ def _build(tmp_path: Path, topology: Any, **model: Any) -> Any:  # noqa: ANN401
 
 
 def test_st67_stationary_initial_refused_without_unique_stationary(tmp_path: Path) -> None:
-    """Absorbing / one-way topologies have no unique stationary distribution: `ConfigError` at build."""
+    """Absorbing / one-way topologies are not irreducible (zero or ambiguous mass): `ConfigError` at build."""
     with pytest.raises(ConfigError) as err:
         _build(tmp_path, "left_to_right", initial_state="stationary")
     assert err.value.path == "model.initial_state"
