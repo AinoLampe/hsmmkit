@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from hsmmkit.inference.forecast import forecast_paths, forecast_paths_explicit
-from hsmmkit.inference.simulate import draw_jump, simulate_paths
+from hsmmkit.inference.simulate import _draw_jump, simulate_paths
 from hsmmkit.statespace.builders import build_expanded, build_explicit
 from tests.helpers import em_models
 
@@ -33,15 +33,29 @@ def _origin(space, state: int) -> jnp.ndarray:  # noqa: ANN001
     return jnp.full((space.n_expanded,), -jnp.inf).at[state].set(0.0)
 
 
-def test_st68_draw_jump_never_reports_index_zero_for_an_absorbing_row() -> None:
-    """`categorical` on an all-`-inf` row returns 0; `draw_jump` flags it as `can_leave=False`."""
-    j, ok = draw_jump(jax.random.key(0), jnp.zeros(3))
+def test_st68_draw_jump_flags_an_absorbing_row_as_not_leavable() -> None:
+    """`categorical` on an all-`-inf` row returns 0; `_draw_jump` flags such a row as `can_leave=False`."""
+    _, ok = _draw_jump(jax.random.key(0), jnp.zeros(3))
     assert not bool(ok)
-    j2, ok2 = draw_jump(jax.random.key(0), jnp.array([0.0, 0.0, 1.0]))
+    j2, ok2 = _draw_jump(jax.random.key(0), jnp.array([0.0, 0.0, 1.0]))
     assert bool(ok2)
     assert int(j2) == 2
     assert int(jax.random.categorical(jax.random.key(0), jnp.full(3, -jnp.inf))) == 0  # the trap
-    del j
+
+
+@pytest.mark.parametrize("n", [3, 5])
+def test_st68_draw_jump_keeps_the_random_stream(n: int) -> None:
+    """Leavable rows: `_draw_jump` is bitwise `categorical(key, log pi)` (the pre-ST-68 draw)."""
+    rng = np.random.default_rng(n)
+    for k in range(40):
+        pi = np.zeros(n)
+        others = np.arange(n) != k % n
+        pi[others] = rng.dirichlet(np.ones(n - 1))
+        key = jax.random.key(1000 + k)
+        log_pi = jnp.where(pi > 0, jnp.log(jnp.where(pi > 0, pi, 1.0)), -jnp.inf)
+        j, ok = _draw_jump(key, jnp.asarray(pi))
+        assert bool(ok)
+        assert int(j) == int(jax.random.categorical(key, log_pi))
 
 
 def test_st68_forecast_absorbing_stays(tmp_path: Path) -> None:
@@ -88,7 +102,8 @@ def test_st68_forecast_matches_simulate_absorbing(tmp_path: Path) -> None:
     )
     p_fc = (np.asarray(fc.regimes) == 1).mean(axis=0)
     p_sim = (np.asarray(sim.regimes)[:, 1:] == 1).mean(axis=0)
-    se = np.sqrt(np.maximum(p_fc * (1 - p_fc), 1e-12) / n + np.maximum(p_sim * (1 - p_sim), 1e-12) / n)
+    se = np.sqrt(p_fc * (1 - p_fc) / n + p_sim * (1 - p_sim) / n)
+    # the `1 / n` floor only matters at degenerate steps (p = 0 or 1 in both), where the SE estimate is 0
     assert np.all(np.abs(p_fc - p_sim) <= 3 * np.maximum(se, 1.0 / n)), (p_fc, p_sim)
 
 
@@ -103,7 +118,7 @@ def test_st68_expanded_forecast_absorbing_stays(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("seed", [0, 1])
 def test_st68_non_absorbing_forecast_unchanged(tmp_path: Path, seed: int) -> None:
-    """Without absorbing regimes the guard does not change the random stream: same paths as `categorical`."""
+    """Without absorbing regimes the explicit forecast runs as before."""
     spec, theta = em_models.build(tmp_path, "gaussian", "geometric", engine="explicit", d_max=D_MAX)
     space = build_explicit(spec)
     paths = forecast_paths_explicit(
