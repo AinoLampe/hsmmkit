@@ -44,7 +44,11 @@ def test_st70_mean_sojourn_matches_pmf_mean(name: str, dt: float) -> None:
 @pytest.mark.parametrize("name", sorted(CONTINUOUS))
 @pytest.mark.parametrize("dt", [1.0, 1.0 / 252.0])
 def test_st70_init_from_mean_sojourn_roundtrip(name: str, dt: float) -> None:
-    """`mean_sojourn(init_from_mean_sojourn(m)) == m` (1e-6 rel) for 2, 3, 10, 50 and 5000 steps."""
+    """`mean_sojourn(init_from_mean_sojourn(m)) == m` (1e-6 rel) for 2, 3, 10, 50 and 5000 steps.
+
+    A consistency check of the inversion (it also held before ST-70, when both sides were continuous); the
+    match with the engine's pmf is `test_st70_mean_sojourn_matches_pmf_mean`.
+    """
     fam = CONTINUOUS[name]()
     m = jnp.array([2.0, 3.0, 10.0, 50.0, 5000.0])
     theta = fam.init_from_mean_sojourn(m, dt)
@@ -84,3 +88,19 @@ def test_st70_small_means_are_raised_to_one_step() -> None:
     got = np.asarray(fam.mean_sojourn(theta, 1.0))
     assert np.all(np.isfinite(got))
     np.testing.assert_allclose(got, 1.05, rtol=1e-6)
+
+
+@pytest.mark.parametrize("name", sorted(CONTINUOUS))
+@pytest.mark.parametrize("dt", [1.0, 1.0 / 252.0])
+def test_st70_mean_sojourn_gradient_is_finite(name: str, dt: float) -> None:
+    """`jax.grad` of `mean_sojourn` is finite, eagerly and under `jit` (the lognormal `log 0` at `k = 0`)."""
+    fam = CONTINUOUS[name]()
+    theta = fam.init_from_mean_sojourn(jnp.array([3.0, 40.0]), dt)
+
+    def total(th: dict[str, jax.Array]) -> jax.Array:
+        return jnp.sum(fam.mean_sojourn(th, dt))
+
+    for grad in (jax.grad(total)(theta), jax.jit(jax.grad(total))(theta)):
+        for key, g in grad.items():
+            assert np.all(np.isfinite(np.asarray(g))), key
+            assert np.any(np.asarray(g) != 0.0), key

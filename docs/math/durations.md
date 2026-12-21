@@ -31,8 +31,9 @@ $$
 `calendar` clock (or an application's year-based clock), per step under `steps` (`\Delta_t \equiv 1`) — no code branches on the clock
 name (CLAUDE.md §3.2). `mean_sojourn(theta, nominal_dt)` reports `E[d] \cdot \text{nominal\_dt}` (renamed
 from `mean_sojourn_years`, Part II §15.7/CLAUDE.md §3.1), and `init_from_mean_sojourn(mean_steps,
-nominal_dt)` inverts it to a rate: `\lambda_i = r_i / (m_i \cdot \text{nominal\_dt})` (`r_i = 1` for
-geometric). `init_mean_sojourn_days` needs a clock-aware days-to-steps conversion that only
+nominal_dt)` sets the rate `\lambda_i = r_i / (m_i \cdot \text{nominal\_dt})` (`r_i = 1` for
+geometric). This is not an exact inverse: the continuous phase mean is `m_i` steps, but each phase advances
+with probability `1 - e^{-\lambda_i \Delta}` per step, so `mean_sojourn` is about `m_i + r_i/2` steps. `init_mean_sojourn_days` needs a clock-aware days-to-steps conversion that only
 `model/build.py` has (CLAUDE.md §3.3); `DurationFamily.from_config` accepts `init_mean_sojourn_steps`
 directly and rejects `init_mean_sojourn_days` with a `ConfigError` pointing at that boundary.
 
@@ -67,7 +68,8 @@ Grid cells whose probability underflows are floored at `10^{-300}` so `log` and 
 
 **Mean of a discretized law (ST-70).** For the continuous families the sojourn is `d = \lceil x/\Delta \rceil`,
 so `E[d] = \sum_{k \ge 0} P(x > k\Delta)`, about half a step more than `E[x]/\Delta` (a gamma with
-`E[x] = 3` steps has `E[d] = 3.5`). `mean_sojourn` reports `\Delta\,E[d]`, the mean of the pmf the engine uses:
+`E[x] = 3` steps has `E[d] = 3.5`). `mean_sojourn` reports `\Delta\,E[d]`, the untruncated mean of the pmf the
+engine uses (before the `D_max` truncation):
 the first 2048 survival terms are summed and the rest is the Euler-Maclaurin remainder
 `\int_K^\infty S + S(K)/2` with the closed-form excess mean `E[(x - a)^+]` of each law.
 
