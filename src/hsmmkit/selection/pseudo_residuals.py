@@ -6,9 +6,13 @@ probabilities of
 `evaluation.metrics.predictive.predictive_regime_probs`.
 
 * continuous support (`real`): `u_t = F_t(y_t)`, `r_t = Phi^-1(u_t)`;
-* discrete supports (`count`, `binary`, `categorical`): the mid-distribution
-  `u_t = (F_t(y_t) + F_t(y_t - 1)) / 2` with `F_t(-1) = 0` (the category ids of a categorical model are an
-  arbitrary order: reported, not meant for testing);
+* discrete supports (`count`, `binary`, `categorical`): the randomized PIT (Dunn & Smyth 1996; Brockwell 2007,
+  ST-77) `u_t = F_t(y_t - 1) + V_t (F_t(y_t) - F_t(y_t - 1))`, `V_t ~ U(0, 1)` i.i.d. from
+  `key_for(seed, PURPOSE_PSEUDO_RESID, draw)`, with `F_t(-1) = 0`: exactly i.i.d. `U(0, 1)` under the model
+  (also for the arbitrary category order of a categorical model), so the Shapiro-Wilk and Ljung-Box tests have
+  their nominal size. The mid-distribution `(F_t(y_t) + F_t(y_t - 1)) / 2` and the segment bounds are returned
+  for plots only (`extra`): they are discrete and under-dispersed and must not be tested. With `n_draws > 1`
+  the table reports the median p-value over the randomizations;
 * a Gaussian with a `full` covariance (`M > 1`): the sequential Rosenblatt transform along the series order,
   `u_{t,m} = sum_i w_i^{(m)} Phi(z_{i,m})` with the regime weights updated by the earlier series of the
   same step (`w_i^{(m)} proportional to P_i prod_{k<m} phi(z_{i,k}) / L_{i,kk}`), `z_i = L_i^{-1} (y - mu_i)`.
@@ -31,6 +35,7 @@ import pandas as pd
 from hsmmkit.evaluation.metrics.predictive import ljung_box, predictive_regime_probs
 from hsmmkit.model.emission.base import Support
 from hsmmkit.utils.errors import HsmmkitError
+from hsmmkit.utils.rng import PURPOSE_PSEUDO_RESID, key_for
 
 if TYPE_CHECKING:
     from hsmmkit.data.contracts import PreparedDataset
@@ -133,12 +138,15 @@ class ResidualResult:
 
     Attributes:
         residuals: `(T, M)` normal pseudo-residuals, `NaN` at unobserved steps (and for skipped series).
-        u: `(T, M)` uniform pseudo-residuals (PIT / mid-distribution values).
+        u: `(T, M)` uniform pseudo-residuals (PIT; the first randomized PIT draw for discrete supports).
         table: one row per series: `series`, `n`, `shapiro_w`, `shapiro_p`, `lb_resid_{10,20}_p`,
             `lb_sq_{10,20}_p` (Ljung-Box of `r` and `r^2`).
         qq: `series`, `theoretical`, `sample` (sorted residuals against Blom normal scores).
         notes: why a series or the whole model was skipped.
-        kind: `"continuous"`, `"mid-distribution"` or `"rosenblatt"`.
+        kind: `"continuous"`, `"randomized"` (discrete supports) or `"rosenblatt"`.
+        extra: discrete supports only, for plots (never for tests): `pseudo_residual_lower`,
+            `pseudo_residual_upper` (`Phi^-1` of `F_t(y_t - 1)` and `F_t(y_t)`, the residual segment) and
+            `pseudo_residual_mid` (`Phi^-1` of the mid-distribution), each `(T, M)`; plus `seed`, `n_draws`.
     """
 
     residuals: np.ndarray
@@ -175,33 +183,74 @@ def _rosenblatt(
     return np.asarray(u)
 
 
-def _discrete_u(
+def _discrete_bounds(
     emission: object,
     y: jnp.ndarray,
     fit: FitResult,
     data: PreparedDataset,
     pred: jnp.ndarray,
     z_e: jnp.ndarray | None,
-) -> np.ndarray:
+) -> tuple[np.ndarray, np.ndarray]:
+    """`(F_t(y_t - 1), F_t(y_t))`, each `(T, M)`, of the one-step predictive (`F_t(-1) = 0`)."""
     cdf = emission.cdf  # type: ignore[attr-defined]
     upper = cdf(y, data.dt, fit.params, z_e)  # (T, N, M)
     lower_raw = cdf(jnp.maximum(y - 1.0, 0.0), data.dt, fit.params, z_e)
     lower = jnp.where((y <= 0.0)[:, None, :], 0.0, lower_raw)
     f_up = jnp.sum(pred[:, :, None] * upper, axis=1)
     f_lo = jnp.sum(pred[:, :, None] * lower, axis=1)
-    return np.asarray(0.5 * (f_up + f_lo))
+    return np.asarray(f_lo), np.asarray(f_up)
+
+
+def _to_normal(u: np.ndarray, observed: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """`(u, Phi^-1(u))`: `u` clipped to `[0, 1]` (`[eps, 1 - eps]` before `Phi^-1`), `NaN` off `observed`."""
+    u = np.where(observed, np.clip(u, 0.0, 1.0), np.nan)
+    resid = np.where(np.isfinite(u), _norm_ppf(np.clip(np.nan_to_num(u, nan=0.5), _EPS, 1.0 - _EPS)), np.nan)
+    return u, resid
+
+
+def _series_tests(resid: np.ndarray) -> list[dict[str, float | int]]:
+    """Per-series Shapiro-Wilk and Ljung-Box (`r`, `r^2`) rows."""
+    rows: list[dict[str, float | int]] = []
+    for m in range(resid.shape[1]):
+        r = resid[:, m]
+        r = r[np.isfinite(r)]
+        row: dict[str, float | int] = {"series": m, "n": int(r.shape[0])}
+        if r.shape[0] >= 3:
+            w, p = shapiro_wilk(r)
+            row.update(shapiro_w=w, shapiro_p=p)
+            lb = ljung_box(r, lags=(10, 20))
+            lb2 = ljung_box(r**2, lags=(10, 20))
+            for lag in (10, 20):
+                row[f"lb_resid_{lag}_p"] = lb[lag][1]
+                row[f"lb_sq_{lag}_p"] = lb2[lag][1]
+        rows.append(row)
+    return rows
+
+
+_TEST_COLUMNS = ("shapiro_w", "shapiro_p", "lb_resid_10_p", "lb_resid_20_p", "lb_sq_10_p", "lb_sq_20_p")
 
 
 def pseudo_residuals(
-    fit: FitResult, data: PreparedDataset, engine: InferenceEngine | None = None
+    fit: FitResult,
+    data: PreparedDataset,
+    engine: InferenceEngine | None = None,
+    *,
+    seed: int = 0,
+    n_draws: int = 1,
 ) -> ResidualResult:
     """Normal pseudo-residuals of `fit` on `data`, their Shapiro-Wilk / Ljung-Box tests and QQ data.
 
-    A `SequenceBatch` is not accepted here: call it per sequence.
+    A `SequenceBatch` is not accepted here: call it per sequence. `seed` and `n_draws` only matter for
+    discrete supports (randomized PIT, ST-77): the same `seed` gives bitwise identical residuals; with
+    `n_draws > 1` the table's statistics and p-values are medians over `n_draws` randomizations (the returned
+    residuals, `u` and QQ data are the first draw's).
 
     Raises:
         NumericalError: the engine's forward pass is not finite.
+        ValueError: `n_draws < 1`.
     """
+    if n_draws < 1:
+        raise ValueError(f"n_draws must be >= 1, got {n_draws}")
     spec = fit.spec
     engine = engine or _engine_for(fit)
     from hsmmkit.statespace.builders import build_expanded, build_explicit
@@ -217,6 +266,7 @@ def pseudo_residuals(
     y = jnp.where(data.mask, data.observations, 0.0)
     notes: list[str] = []
     u = np.full((t_len, m_series), np.nan)
+    bounds: tuple[np.ndarray, np.ndarray] | None = None
     kind = "continuous"
     try:
         if getattr(emission, "joint", False) and m_series > 1 and hasattr(emission, "_full_parts"):
@@ -225,41 +275,54 @@ def pseudo_residuals(
         elif getattr(emission, "joint", False) and m_series > 1:
             notes.append(f"{type(emission).__name__}: joint emission without a Rosenblatt transform; skipped")
         elif emission.support in _DISCRETE:
-            u = _discrete_u(emission, y, fit, data, pred, z_e)
-            kind = "mid-distribution"
+            bounds = _discrete_bounds(emission, y, fit, data, pred, z_e)
+            kind = "randomized"
         else:
             cdf_t = emission.cdf(y, data.dt, fit.params, z_e)  # (T, N, M)
             u = np.asarray(jnp.sum(pred[:, :, None] * cdf_t, axis=1))
     except (NotImplementedError, AttributeError, TypeError, ValueError, HsmmkitError) as exc:
         notes.append(f"{type(emission).__name__}: no usable cdf ({type(exc).__name__}: {exc}); skipped")
         u = np.full((t_len, m_series), np.nan)
+        bounds = None
+        kind = "continuous"
     observed = np.asarray(data.mask)
-    u = np.where(observed, np.clip(u, 0.0, 1.0), np.nan)
-    resid = np.where(np.isfinite(u), _norm_ppf(np.clip(np.nan_to_num(u, nan=0.5), _EPS, 1.0 - _EPS)), np.nan)
-    rows, qq_rows = [], []
+    extra: dict[str, object] = {}
+    draws: list[tuple[np.ndarray, np.ndarray]] = []
+    if bounds is not None:
+        f_lo, f_up = bounds
+        for d in range(n_draws):
+            v = np.asarray(jax.random.uniform(key_for(seed, PURPOSE_PSEUDO_RESID, d), (t_len, m_series)))
+            draws.append(_to_normal(f_lo + v * (f_up - f_lo), observed))
+        extra = {
+            "pseudo_residual_lower": _to_normal(f_lo, observed)[1],
+            "pseudo_residual_upper": _to_normal(f_up, observed)[1],
+            "pseudo_residual_mid": _to_normal(0.5 * (f_lo + f_up), observed)[1],
+            "seed": seed,
+            "n_draws": n_draws,
+        }
+    else:
+        draws.append(_to_normal(u, observed))
+    u, resid = draws[0]
+    tables = [pd.DataFrame(_series_tests(r)) for _, r in draws]
+    for tab in tables:
+        for col in _TEST_COLUMNS:
+            if col not in tab:
+                tab[col] = np.nan
+    table = tables[0]
+    if len(tables) > 1:
+        table = table.copy()
+        for col in _TEST_COLUMNS:
+            table[col] = np.median(np.stack([tab[col].to_numpy(dtype=float) for tab in tables]), axis=0)
+    qq_rows = []
     for m in range(m_series):
         r = resid[:, m]
-        r = r[np.isfinite(r)]
-        row: dict[str, float | int] = {"series": m, "n": int(r.shape[0])}
-        if r.shape[0] >= 3:
-            w, p = shapiro_wilk(r)
-            row.update(shapiro_w=w, shapiro_p=p)
-            lb = ljung_box(r, lags=(10, 20))
-            lb2 = ljung_box(r**2, lags=(10, 20))
-            for lag in (10, 20):
-                row[f"lb_resid_{lag}_p"] = lb[lag][1]
-                row[f"lb_sq_{lag}_p"] = lb2[lag][1]
-            srt = np.sort(r)
+        srt = np.sort(r[np.isfinite(r)])
+        if srt.shape[0] >= 3:
             theo = _norm_ppf((np.arange(1, srt.shape[0] + 1) - 0.375) / (srt.shape[0] + 0.25))
             qq_rows.append(pd.DataFrame({"series": m, "theoretical": theo, "sample": srt}))
-        rows.append(row)
-    table = pd.DataFrame(rows)
-    for col in ("shapiro_w", "shapiro_p", "lb_resid_10_p", "lb_resid_20_p", "lb_sq_10_p", "lb_sq_20_p"):
-        if col not in table:
-            table[col] = np.nan
     qq = (
         pd.concat(qq_rows, ignore_index=True)
         if qq_rows
         else pd.DataFrame(columns=["series", "theoretical", "sample"])
     )
-    return ResidualResult(resid, u, table, qq, tuple(notes), kind)
+    return ResidualResult(resid, u, table, qq, tuple(notes), kind, extra)

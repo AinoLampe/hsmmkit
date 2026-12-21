@@ -549,7 +549,9 @@ class Project:
         log = get_logger("hsmmkit.fit")
         if "pseudo_residuals" in wanted:
             try:
-                res = pseudo_residuals(fit, data, engine_for(self.config, fit.spec.engine))
+                res = pseudo_residuals(
+                    fit, data, engine_for(self.config, fit.spec.engine), seed=self.config.project.seed
+                )
                 out["pseudo_residuals"] = {
                     "kind": res.kind,
                     "table": _nan_to_none(res.table.to_dict(orient="records")),
