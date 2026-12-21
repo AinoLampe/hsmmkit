@@ -350,10 +350,11 @@ def build_model_spec_from(cfg: ProjectConfig, inputs: BuildInputs) -> ModelSpec:
         )
         initial = "stationary"
     if initial == "stationary" and not strongly_connected:
-        # several closed classes (absorbing or one-way regimes): no unique stationary distribution (ST-67)
+        # not irreducible (absorbing or one-way regimes): zero or ambiguous stationary mass (ST-67)
         raise ConfigError(
-            "initial_state: stationary needs a unique stationary distribution, which does not exist for a "
-            "topology that is not strongly connected (absorbing or one-way regimes): use uniform or free",
+            "initial_state: stationary needs an irreducible chain; with a topology that is not strongly "
+            "connected (absorbing or one-way regimes) some regimes get zero or ambiguous stationary mass: "
+            "use uniform or free",
             path="model.left_censored" if m.left_censored else "model.initial_state",
         )
     assert m.d_max is not None  # `_resolve_d_max` (config/schema.py) always fills this in
