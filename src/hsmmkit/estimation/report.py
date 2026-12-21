@@ -60,20 +60,57 @@ def _regime_occupancy(regime_smoothed: Array) -> dict[str, object]:
     return _entry(occupancy, warning)
 
 
+MIN_DURATION_EXITS = 3
+
+
+def segment_mean_durations(regime_path: np.ndarray, n_states: int) -> tuple[np.ndarray, np.ndarray]:
+    """`(mean (N,), exits (N,))`: mean sojourn per regime from a regime path, censoring-aware (ST-74).
+
+    `mean_i = (steps in regime i) / (segments of regime i that end inside the window)`. The last segment is
+    right-censored: its steps count, but it has no exit. This is the censored-data estimator of the mean
+    sojourn (the MLE for geometric sojourns); for a stationary alternating renewal process both the expected
+    time in `i` and the expected number of exits are exact, so it carries no window bias of order
+    `mean / T`, unlike the mean segment length (which counts the two censored segments as sojourns) or the
+    mean of the complete interior segments (short segments fit in the window more often). `mean` is `NaN`
+    where a regime has no exit.
+    """
+    time = np.zeros(n_states)
+    exits = np.zeros(n_states, dtype=np.int64)
+    segs = segments(np.asarray(regime_path))
+    for k, (start, end, regime) in enumerate(segs):
+        time[regime] += end - start + 1  # `end` is inclusive (CLAUDE.md §3.7)
+        if k < len(segs) - 1:
+            exits[regime] += 1
+    mean = np.divide(time, exits, out=np.full(n_states, np.nan), where=exits > 0)
+    return mean, exits
+
+
 def _posterior_mean_duration(
     theta: dict[str, Array], spec: ModelSpec, space: StateSpace, data: PreparedDataset, viterbi_path: Array
 ) -> tuple[dict[str, object], dict[str, object]]:
+    """Mean sojourn per regime on the Viterbi path (steps) and its ratio to the fitted mean sojourn.
+
+    The empirical mean is `segment_mean_durations` (time in the regime over completed sojourns). The analytic
+    value is the family's untruncated `mean_sojourn` in steps (`D_max` is chosen so that the mass beyond it
+    is negligible). A regime with fewer than `MIN_DURATION_EXITS` completed sojourns gets `None` and a
+    warning (no NaN leaves the report).
+    """
     n = spec.n_states
     regime_path = np.asarray(space.index.regime_of[np.asarray(viterbi_path)])
-    total = np.zeros(n)
-    count = np.zeros(n)
-    for start, end, regime in segments(regime_path):
-        total[regime] += end - start + 1
-        count[regime] += 1
-    empirical = np.divide(total, count, out=np.full(n, np.nan), where=count > 0)
+    empirical, exits = segment_mean_durations(regime_path, n)
     analytic = np.asarray(spec.duration.mean_sojourn(theta, data.nominal_dt)) / data.nominal_dt
-    ratio = np.divide(empirical, analytic, out=np.full(n, np.nan), where=analytic > 0)
-    return _entry(empirical), _entry(ratio)
+    ok = (exits >= MIN_DURATION_EXITS) & np.isfinite(empirical)
+    mean_values = [float(empirical[i]) if ok[i] else None for i in range(n)]
+    ratio_values = [
+        float(empirical[i] / analytic[i]) if ok[i] and analytic[i] > 0 else None for i in range(n)
+    ]
+    bad = [i for i in range(n) if not ok[i]]
+    warning = (
+        f"insufficient completed sojourns (< {MIN_DURATION_EXITS}) on the Viterbi path for regimes {bad}"
+        if bad
+        else None
+    )
+    return _entry(mean_values, warning), _entry(ratio_values, warning)
 
 
 def _ordering_check(theta: dict[str, Array], spec: ModelSpec) -> tuple[dict[str, object], dict[str, object]]:
