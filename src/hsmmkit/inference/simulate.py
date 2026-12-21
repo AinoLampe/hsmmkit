@@ -107,7 +107,7 @@ def _draw_jump(key: Array, pi_row: Array) -> tuple[Array, Array]:
 
     An absorbing regime (no allowed target: the whole row is 0) cannot be left: `can_leave` is `False`
     and the returned regime must not be used (callers keep the current one). The draw then uses a
-    sanitized row, because `jax.random.categorical` on all-`-inf` logits silently returns index 0
+    sanitized row, because `jax.random.categorical` on all-`-inf` logits silently gives index 0
     (ST-68). Shared by the simulator and the explicit-engine forecaster so both treat absorbing regimes
     alike. Where the regime can be left, the draw is `jax.random.categorical(key, log(pi_row))` exactly (same
     key, same logits), so the random stream of models without absorbing regimes is unchanged.
