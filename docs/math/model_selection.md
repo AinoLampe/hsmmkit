@@ -33,7 +33,7 @@ snapshot.
 | `pit_hist`, `pit_ks_statistic`, `pit_ks_pvalue` | histogram and KS test of the one-step probability integral transform, uniform when calibrated | none (reported) |
 | `ljung_box` | autocorrelation of the normal-score PIT residuals at lags 10 and 20 | none (reported) |
 | `ordering_check`, `label_switching_risk` | the `sigma` ordering holds; risk if it does not and no identifiability guard is configured | none (reported) |
-| `restart_dispersion` | relative gap between the two best restart objectives | gap above 1 %: likely multimodality |
+| `restart_dispersion` | absolute gap (nats) between the two best restart objectives | gap above 2 nats: likely multimodality (ADR-0029) |
 | `timings` | wall time in total and per restart | none |
 
 Hessian standard errors (`estimation.std_errors`, in `u`, mapped to `\theta` by the delta method) are separate

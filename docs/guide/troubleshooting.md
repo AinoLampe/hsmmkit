@@ -35,7 +35,7 @@ tells the family:
 
 ## Fits that look wrong
 
-- **`restart_dispersion` warns** (the two best restarts differ by more than 1 %): the likelihood is
+- **`restart_dispersion` warns** (the objectives of the two best restarts differ by more than 2 nats): the likelihood is
   multimodal; raise `estimation.restarts` and compare `loglik` across restarts.
 - **A regime holds less than 2 % of the steps** (`regime_occupancy` warns): too many states or fixed
   parameters that do not match the data.
