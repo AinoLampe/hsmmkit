@@ -68,11 +68,12 @@ def segment_mean_durations(regime_path: np.ndarray, n_states: int) -> tuple[np.n
 
     `mean_i = (steps in regime i) / (segments of regime i that end inside the window)`. The last segment is
     right-censored: its steps count, but it has no exit. This is the censored-data estimator of the mean
-    sojourn (the MLE for geometric sojourns); for a stationary alternating renewal process both the expected
-    time in `i` and the expected number of exits are exact, so it carries no window bias of order
-    `mean / T`, unlike the mean segment length (which counts the two censored segments as sojourns) or the
-    mean of the complete interior segments (short segments fit in the window more often). `mean` is `NaN`
-    where a regime has no exit.
+    sojourn (the MLE for geometric sojourns). It is consistent, and for a stationary alternating renewal
+    process `E[time in i] / E[exits of i]` is exact, so the pooled ratio has no window bias of order
+    `mean / T`, unlike the mean segment length (which counts the two censored segments as sojourns). A single
+    window's value is a ratio estimate with an upward bias of order `1 / exits` (about +5 % with five exits,
+    mean / T = 0.1), and a fresh sojourn at the window start (no `left_censored`) adds a few percent for
+    non-geometric laws. `mean` is `NaN` where a regime has no exit.
     """
     time = np.zeros(n_states)
     exits = np.zeros(n_states, dtype=np.int64)
@@ -91,26 +92,39 @@ def _posterior_mean_duration(
     """Mean sojourn per regime on the Viterbi path (steps) and its ratio to the fitted mean sojourn.
 
     The empirical mean is `segment_mean_durations` (time in the regime over completed sojourns). The analytic
-    value is the family's untruncated `mean_sojourn` in steps (`D_max` is chosen so that the mass beyond it
-    is negligible). A regime with fewer than `MIN_DURATION_EXITS` completed sojourns gets `None` and a
-    warning (no NaN leaves the report).
+    value is the mean of the sojourn law the decoder uses, in steps: the `D_max`-truncated, renormalized pmf
+    under the explicit engine, the family's `mean_sojourn` otherwise; duration covariates are taken at their
+    baseline (`z = 0`). A regime with fewer than `MIN_DURATION_EXITS` completed sojourns gets `None` and a
+    warning on the mean entry (no NaN leaves the report); an absorbing regime (topology) has no exits by
+    design and gets `None` without one.
     """
     n = spec.n_states
     regime_path = np.asarray(space.index.regime_of[np.asarray(viterbi_path)])
     empirical, exits = segment_mean_durations(regime_path, n)
-    analytic = np.asarray(spec.duration.mean_sojourn(theta, data.nominal_dt)) / data.nominal_dt
+    analytic = _decoder_mean_steps(theta, spec, data.nominal_dt)
+    topology = getattr(spec.transition, "topology", None)
+    absorbing = set() if topology is None else {int(i) for i in topology.absorbing}
     ok = (exits >= MIN_DURATION_EXITS) & np.isfinite(empirical)
     mean_values = [float(empirical[i]) if ok[i] else None for i in range(n)]
     ratio_values = [
         float(empirical[i] / analytic[i]) if ok[i] and analytic[i] > 0 else None for i in range(n)
     ]
-    bad = [i for i in range(n) if not ok[i]]
+    bad = [i for i in range(n) if not ok[i] and i not in absorbing]
     warning = (
         f"insufficient completed sojourns (< {MIN_DURATION_EXITS}) on the Viterbi path for regimes {bad}"
         if bad
         else None
     )
-    return _entry(mean_values, warning), _entry(ratio_values, warning)
+    return _entry(mean_values, warning), _entry(ratio_values)
+
+
+def _decoder_mean_steps(theta: dict[str, Array], spec: ModelSpec, nominal_dt: float) -> np.ndarray:
+    """`(N,)` mean sojourn in steps of the law the decoder uses (explicit engine: truncated at `D_max`)."""
+    if spec.engine == "explicit":
+        pmf = np.exp(np.asarray(spec.duration.log_pmf(theta, spec.d_max, nominal_dt, None), dtype=np.float64))
+        pmf = pmf / pmf.sum(axis=-1, keepdims=True)
+        return np.asarray(pmf @ np.arange(1, pmf.shape[-1] + 1, dtype=np.float64))
+    return np.asarray(spec.duration.mean_sojourn(theta, nominal_dt)) / nominal_dt
 
 
 def _ordering_check(theta: dict[str, Array], spec: ModelSpec) -> tuple[dict[str, object], dict[str, object]]:
