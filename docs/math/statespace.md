@@ -51,8 +51,9 @@ non-singular for every irreducible chain (periodic ones included) and differenti
 JAX cannot differentiate through it), and so is power iteration: it converges at the rate `|lambda_2|^n`, and
 HSMM chains are persistent by construction (a mean sojourn of 500 steps gives `lambda_2 ~ 0.998`), so a fixed
 iteration count left errors of tens of percent. A topology that is not strongly connected (absorbing or
-one-way regimes) has no unique stationary distribution: `initial_state: stationary` (and `left_censored`,
-which implies it in both engines) is refused at model build for it. The explicit engine's stationary jump
+one-way regimes) is not irreducible, so some regimes get zero or ambiguous stationary mass:
+`initial_state: stationary` (which `left_censored` implies for the expanded engine; the explicit engine uses the
+stationary occupancy unless `initial_state: free`) is refused at model build for it. The explicit engine's stationary jump
 distribution (left-censoring) uses the same solve.
 
 ## Symbols and code names
