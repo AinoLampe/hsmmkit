@@ -104,12 +104,14 @@ mandatory post-fit checks, each entry `{"value": ..., "warning": str | None}`:
 
 - `regime_occupancy`: mean smoothed regime marginal; warns below `0.02` per state.
 - `posterior_mean_duration` / `posterior_mean_duration_ratio`: mean sojourn per regime on the Viterbi path vs.
-  `spec.duration.mean_sojourn(theta, nominal_dt) / nominal_dt` (untruncated). The empirical mean is the steps spent
-  in the regime divided by its completed sojourns: the last segment is right-censored and adds steps but no
-  sojourn (the censored-data estimator, ST-74). Averaging segment lengths instead is biased downward by about
-  `mean / T` (the two window edges cut sojourns short), and so is averaging only the interior segments (short
-  sojourns fit in the window more often). A regime with fewer than 3 completed sojourns reports `None` and a
-  warning.
+  the mean of the sojourn law the decoder uses, in steps (`spec.duration.mean_sojourn(theta, nominal_dt) /
+  nominal_dt`; under the explicit engine the `D_max`-truncated, renormalized pmf; duration covariates at their
+  baseline). The empirical mean is the steps spent in the regime divided by its completed sojourns: the last
+  segment is right-censored and adds steps but no sojourn (the censored-data estimator, ST-74). It is
+  consistent, and `E[time] / E[exits]` is exact for a stationary start; one window's value is a ratio estimate
+  with an upward bias of order `1 / exits` (about +5 % at mean / T = 0.1). Averaging segment lengths instead is
+  biased downward by about `mean / T` (the two window edges cut sojourns short). A regime with fewer than 3
+  completed sojourns reports `None` and a warning (an absorbing regime reports `None` without one).
 - `pit_hist` / `pit_ks_statistic` / `pit_ks_pvalue`: a 10-bin histogram and Kolmogorov-Smirnov test of
   the one-step-ahead PIT values against `Uniform(0, 1)` (`evaluation/metrics/predictive.py`, shared with
   E7-T01). `pit_values` needs the emission family's `cdf` (added alongside `log_prob`/`sample` on
