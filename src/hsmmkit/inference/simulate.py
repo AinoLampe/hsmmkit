@@ -102,6 +102,21 @@ def _simulate_one_path(
     return states, regimes, values
 
 
+def draw_jump(key: Array, pi_row: Array) -> tuple[Array, Array]:
+    """Next regime after a segment ends, from one jump row `pi_row (N,)`, and whether the regime can be left.
+
+    An absorbing regime (no allowed target: the whole row is 0) cannot be left: `can_leave` is `False`
+    and the returned regime must not be used (callers keep the current one). The draw then uses a
+    sanitized row, because `jax.random.categorical` on all-`-inf` logits silently returns index 0
+    (ST-68). Shared by the simulator and the explicit-engine forecaster so both treat absorbing regimes
+    alike.
+    """
+    can_leave = jnp.any(pi_row > 0)
+    log_pi = jnp.where(pi_row > 0, jnp.log(jnp.where(pi_row > 0, pi_row, 1.0)), -jnp.inf)
+    j_new = jax.random.categorical(key, jnp.where(can_leave, log_pi, 0.0)).astype(jnp.int64)
+    return j_new, can_leave
+
+
 def _simulate_explicit_path(
     key: Array,
     theta: Params,
@@ -142,9 +157,7 @@ def _simulate_explicit_path(
         z_pi_t, key_t = xs
         key_j, key_d = jax.random.split(key_t)
         pi = spec.transition.jump_probs_t(theta, z_pi_t, space.layout)[j]
-        can_leave = jnp.any(pi > 0)
-        log_pi = jnp.where(pi > 0, jnp.log(jnp.where(pi > 0, pi, 1.0)), -jnp.inf)
-        j_new = jax.random.categorical(key_j, jnp.where(can_leave, log_pi, 0.0)).astype(jnp.int64)
+        j_new, can_leave = draw_jump(key_j, pi)
         d_new = (jax.random.categorical(key_d, log_pmf[j_new]) + 1).astype(jnp.int64)
         ended = (e >= d) & can_leave
         j2 = jnp.where(ended, j_new, j)
