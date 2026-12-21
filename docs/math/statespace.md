@@ -44,13 +44,16 @@ from `s`. `StateSpace` adds:
 `simplex_ref` values (already probabilities, not raw logits, by the time `ParamManager` hands them to
 `theta`) onto the same support. `stationary` (E4-T02b) is the stationary distribution of
 `A_bar = transition_fn(theta, z=0, nominal_dt)`, spanning every state (not just `phase == 1` — the chain
-starts "already running"), found by power iteration on `A_bar` (`pi_{k+1} = normalize(pi_k A_bar)`) rather
-than `jnp.linalg.eig`: a general matrix's eigenvector is only defined up to an arbitrary sign, so naively
-clipping it non-negative zeroes the whole vector (`0/0 = NaN` on normalizing) whenever the sign comes back
-negative, and `jax.grad` through non-symmetric eigenvectors is unsupported by JAX. Power iteration has
-neither problem and is fully differentiable, at the cost of a fixed iteration count (500) rather than an
-exact closed form; `π A_bar = π` still holds within tolerance for the well-conditioned, aperiodic chains
-this domain produces.
+starts "already running"). It is computed exactly by the linear solve
+`pi (I - A_bar + 1 1^T) = 1^T` (`statespace.builders.stationary_distribution`, ST-67), which is
+non-singular for every irreducible chain (periodic ones included) and differentiable through
+`jnp.linalg.solve`. The eigenvector route is avoided (the sign of a non-symmetric eigenvector is arbitrary and
+JAX cannot differentiate through it), and so is power iteration: it converges at the rate `|lambda_2|^n`, and
+HSMM chains are persistent by construction (a mean sojourn of 500 steps gives `lambda_2 ~ 0.998`), so a fixed
+iteration count left errors of tens of percent. A topology that is not strongly connected (absorbing or
+one-way regimes) has no unique stationary distribution: `initial_state: stationary` (and `left_censored`,
+which implies it in both engines) is refused at model build for it. The explicit engine's stationary jump
+distribution (left-censoring) uses the same solve.
 
 ## Symbols and code names
 

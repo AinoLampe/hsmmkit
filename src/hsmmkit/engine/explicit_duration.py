@@ -38,6 +38,7 @@ from hsmmkit.engine.constraints import boundary_code, check_feasible, explicit_c
 from hsmmkit.engine.expanded_hmm import _check_finite, _check_posterior, _regime_log_emis, _safe_logsumexp
 from hsmmkit.model.duration.base import residual_log_pmf
 from hsmmkit.model.transition import build_memory_layout
+from hsmmkit.statespace.builders import stationary_distribution
 from hsmmkit.statespace.index import StateIndex
 from hsmmkit.utils.clock import is_irregular
 from hsmmkit.utils.errors import ConfigError, NumericalError
@@ -107,16 +108,9 @@ def _log_pmf(spec: ModelSpec, theta: Params, data: PreparedDataset) -> Array:
     return lp
 
 
-def _stationary_jump(pi: Array, n_iter: int = 2000) -> Array:
-    """Stationary distribution of the jump matrix (lazy power iteration: also converges if periodic)."""
-    n = pi.shape[0]
-
-    def body(v: Array, _: None) -> tuple[Array, None]:
-        v = 0.5 * (v + v @ pi)
-        return v / jnp.sum(v), None
-
-    v, _ = jax.lax.scan(body, jnp.full((n,), 1.0 / n), None, length=n_iter)
-    return v
+def _stationary_jump(pi: Array) -> Array:
+    """Stationary distribution of the jump matrix (exact linear solve, also for periodic chains; ST-67)."""
+    return stationary_distribution(pi)
 
 
 def _log_rho(spec: ModelSpec, theta: Params, log_pmf0: Array | None = None) -> Array:

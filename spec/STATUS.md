@@ -97,6 +97,7 @@ Extracted from `RegimeDetectionAndForecast` at the E10-T07b merge commit `425285
 - Tag `v0.1.0` exists (created by the owner; checkpoint C1 passed). Repository settings (required `core-only` check on `RegimeDetectionAndForecast`, `downstream` token) remain owner-only.
 
 ## Spec fixes
+- ST-67 (audit, owner-approved): `statespace.builders.stationary_distribution` replaces the 500-step power iteration of E4-T02b (and the 2000-step lazy iteration of E12-T04's `_stationary_jump`) by the exact solve `pi (I - P + 1 1^T) = 1^T`; `initial_state: stationary` (also implied by expanded `left_censored`) is refused at build for topologies that are not strongly connected (`path=model.initial_state` / `model.left_censored`).
 - ST-66 (audit, owner-approved): the MAP objective of E5-T01 / concept §4.8 (`J = -loglik - log p - log|J|`) does not give the `theta`-space mode the concept claims; point estimators (MAP, ECM, GEM, VB point blocks) now minimize `-loglik - log p`, MCMC keeps `log|J|` (`make_objective(..., log_det_jacobian=True)`). ADR-0028; E5-T01 AC3 test amended; concept text not edited (needs the owner).
 - E16-T05: Appendix H as shipped by E10-T10 did not build: `params.pmf` renamed `params.logits`, `gem.tempering` dropped, `model.d_max` 400 (see the E16-T05 row).
 - E16-T04: the ticket says the scaffold uses `copier` (dev extra `scaffold`); implemented with plain `{{var}}` substitution (ADR-0017 item 6) to avoid a new dependency. Ticket text not edited.
