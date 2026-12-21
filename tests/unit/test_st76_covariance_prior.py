@@ -12,6 +12,7 @@ import pytest
 from scipy import stats
 
 from hsmmkit.config.schema import parse_project_config
+from hsmmkit.estimation.mcmc import improper_parameters, with_default_priors
 from hsmmkit.model.build import BuildInputs, build_model_spec_from
 from hsmmkit.model.dists import lkj_logpdf, pack_lower, unpack_lower
 from hsmmkit.model.params import CholeskyDiagPrior, LkjPrior, LogNormalPrior
@@ -128,7 +129,8 @@ def test_st76_scale_prior_on_std_devs() -> None:
     a = old.log_prob(jnp.asarray([0.9, 0.0, 1.4]))
     b = old.log_prob(jnp.asarray([0.9, 1.4 * 0.8, 1.4 * 0.6]))
     assert abs(float(a) - float(b)) > 0.1
-    assert any(d.item == "hsmmkit.model.params.CholeskyDiagPrior" for d in DEPRECATIONS)
+    entry = next(d for d in DEPRECATIONS if d.item == "hsmmkit.model.params.CholeskyDiagPrior")
+    assert (entry.since, entry.remove_in) == ("0.6.0", "0.8.0")  # 0.5.0 is released: the next minor
 
 
 def test_st76_lkj_normalizer_integrates_to_one_m3() -> None:
@@ -169,3 +171,59 @@ def test_st76_config_scalar_prior_builds_lkj_with_scale(tmp_path: Path) -> None:
     assert isinstance(prior.scale, LogNormalPrior)
     chol = unpack_lower(jnp.asarray([0.5, 0.1, 0.5]), 2)
     assert np.isfinite(float(prior.log_prob(pack_lower(chol)[None])))
+
+
+def _full_cov_spec(tmp_path: Path, prior: dict[str, object] | None) -> object:
+    raw = core_raw(tmp_path)
+    raw["data"]["source"]["observation_columns"] = ["a", "b"]
+    chol: dict[str, object] = {"mode": "free", "init": [0.5, 0.1, 0.5]}
+    if prior is not None:  # a prior is active under mode `prior`
+        chol.update(mode="prior", prior=prior)
+    raw["model"]["emission"] = {
+        "family": "gaussian",
+        "covariance": "full",
+        "params": {"mean": {"mode": "free", "init": [0.0, 0.1]}, "chol": chol},
+    }
+    return build_model_spec_from(
+        parse_project_config(raw), BuildInputs(n_series=2, cov_names={}, clock="steps", nominal_dt=1.0)
+    )
+
+
+def _chol_prior(spec: object) -> object:
+    return next(p for p in spec.param_specs if p.name == "emission.chol").prior  # type: ignore[attr-defined]
+
+
+def test_st76_config_lkj_sd_is_a_scale_prior(tmp_path: Path) -> None:
+    """`lkj` with `sd` adds `LogNormal(0, sd)` on the standard deviations; without `sd` the scale is flat."""
+    with_sd = _chol_prior(_full_cov_spec(tmp_path, {"type": "lkj", "eta": 2.0, "sd": 0.5}))
+    assert isinstance(with_sd, LkjPrior)
+    assert with_sd.eta == 2.0
+    assert isinstance(with_sd.scale, LogNormalPrior)
+    assert (with_sd.scale.mean_log, with_sd.scale.sd) == (0.0, 0.5)
+    flat = _chol_prior(_full_cov_spec(tmp_path, {"type": "lkj", "eta": 2.0}))
+    assert isinstance(flat, LkjPrior)
+    assert flat.scale is None
+
+
+def test_st76_mcmc_default_prior_for_cholesky(tmp_path: Path) -> None:
+    """NUTS default `LkjPrior(eta=1, scale=LogNormal(0, 3))`; a flat-scale `lkj` is improper and completed."""
+    bare = _full_cov_spec(tmp_path, None)
+    assert "emission.chol" in improper_parameters(bare)  # type: ignore[arg-type]
+    prior = _chol_prior(with_default_priors(bare))  # type: ignore[arg-type]
+    assert isinstance(prior, LkjPrior)
+    assert prior.eta == 1.0
+    assert isinstance(prior.scale, LogNormalPrior)
+    assert (prior.scale.mean_log, prior.scale.sd) == (0.0, 3.0)
+
+    flat = _full_cov_spec(tmp_path, {"type": "lkj", "eta": 2.0})
+    assert "emission.chol" in improper_parameters(flat)  # type: ignore[arg-type]
+    completed = with_default_priors(flat)  # type: ignore[arg-type]
+    prior = _chol_prior(completed)
+    assert isinstance(prior, LkjPrior)
+    assert prior.eta == 2.0  # the configured eta is kept
+    assert isinstance(prior.scale, LogNormalPrior)
+    assert "emission.chol" not in improper_parameters(completed)
+
+    proper = _full_cov_spec(tmp_path, {"type": "lkj", "eta": 2.0, "sd": 1.0})
+    assert "emission.chol" not in improper_parameters(proper)  # type: ignore[arg-type]
+    assert _chol_prior(with_default_priors(proper)) == _chol_prior(proper)  # type: ignore[arg-type]

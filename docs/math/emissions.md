@@ -103,7 +103,8 @@ where `L_i` is lower triangular with a positive diagonal (`softplus` of the unco
 
 **Covariance prior (ST-76).** A prior on `chol` is a prior on `Σ = D C D` that factors into a prior on the standard
 deviations `s = sqrt(diag Σ)` and an LKJ prior on the correlation matrix `C`: `p(Σ) = Π_i p_s(s_i) · LKJ(C | η)`.
-`lkj` with `eta` sets `η` (flat on `s`); a scalar prior (`normal`, `lognormal`) is `p_s` with `η = 1` (uniform
+`lkj` with `eta` sets `η`, with `sd` a `LogNormal(0, sd)` prior on `s` (without `sd`: flat on `s`, improper;
+NUTS then adds the default `LogNormal(0, 3)`); a scalar prior (`normal`, `lognormal`) is `p_s` with `η = 1` (uniform
 correlations). The density is evaluated in the free entries of `L` (`LkjPrior`, `lkj_cholesky_log_prob`):
 with `s_i = |L_i|` (row norms) and `L_C = diag(s)^{-1} L`,
 
@@ -115,6 +116,10 @@ Derivation: row `i` of `L` is `s_i (x_i, sqrt(1 - |x_i|²))` in the free coordin
 Jacobian `Π_k L_{C,kk}^{M-k}` (Stan's `lkj_corr_cholesky`, exponent `M - k + 2η - 2` together with `LKJ`). Both terms
 are needed for `η = 1` to be uniform on correlations and for `p_s` to be the marginal of the standard deviations.
 The former `CholeskyDiagPrior` (a scalar prior on `diag(L)`, i.e. on conditional standard deviations) is deprecated.
+"Uniform" is a statement about the density (and so about NUTS draws): MAP maximizes it in the coordinates of `L`
+(no Jacobian, ADR-0028), and the two Jacobian terms pull the mode of `ρ` and `s` slightly toward 0, an `O(1/T)`
+effect (`M = 2`, sample `ρ = 0.9`: MAP `ρ̂ = 0.887` at `T = 20`, `0.8997` at `T = 1000`). For the multivariate
+Student-t the "standard deviations" are the scales of the scale matrix.
 
 Closed-form M-step (no covariates, no Itô): with `n = Σγ`, `w = Σγ s`, `S1 = Σγ y`, `S2 = Σγ y yᵀ / s`:
 `μ = S1 / w`, `Σ = (S2 − μ S1ᵀ − S1 μᵀ + w μ μᵀ) / n` (a relative jitter of `1e-10` is added before the

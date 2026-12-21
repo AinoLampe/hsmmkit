@@ -187,8 +187,11 @@ def _chol_spec_from_paramcfg(cfg: ParamCfg, n_states: int, n_series: int) -> Par
                 f"prior type {cfg.prior.type!r} is not valid for chol (normal, lognormal or lkj)",
                 path="model.emission.params.chol.prior.type",
             )
-        if cfg.prior.type == "lkj":
-            prior = LkjPrior(eta=cfg.prior.eta if cfg.prior.eta is not None else 1.0)
+        if (
+            cfg.prior.type == "lkj"
+        ):  # `sd`: LogNormal(0, sd) on the standard deviations; none: flat (improper)
+            scale = LogNormalPrior(mean_log=0.0, sd=cfg.prior.sd) if cfg.prior.sd is not None else None
+            prior = LkjPrior(eta=cfg.prior.eta if cfg.prior.eta is not None else 1.0, scale=scale)
         else:  # a scalar prior acts on the standard deviations, LKJ(1) (uniform) on the correlations (ST-76)
             prior = LkjPrior(eta=1.0, scale=_prior_from_cfg(cfg.prior, None))  # type: ignore[arg-type]
     return _chol_spec(n_states, n_series, init, mode=cfg.mode, prior=prior)

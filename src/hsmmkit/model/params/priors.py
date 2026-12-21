@@ -11,7 +11,7 @@ import jax.scipy.special as jsp_special
 
 from hsmmkit.model.params.bijectors import lower_diag_mask
 from hsmmkit.utils.deprecation import deprecated
-from hsmmkit.utils.typing import Array
+from hsmmkit.utils.typing import Array, typechecked
 
 _LOG_2PI = math.log(2.0 * math.pi)
 
@@ -61,8 +61,8 @@ class DirichletPrior(eqx.Module):
 
 
 @deprecated(
-    "0.5.0",
-    "0.7.0",
+    "0.6.0",
+    "0.8.0",
     "LkjPrior(eta=1.0, scale=...) (a prior on the standard deviations, ST-76)",
     name="hsmmkit.model.params.CholeskyDiagPrior",
 )
@@ -82,6 +82,7 @@ class CholeskyDiagPrior(eqx.Module):
         return self.base.log_prob(theta[..., diag])
 
 
+@typechecked
 def lkj_cholesky_log_prob(
     theta: Array, eta: float, scale: LogNormalPrior | NormalPrior | None = None
 ) -> Array:
