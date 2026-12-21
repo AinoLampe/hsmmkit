@@ -62,8 +62,8 @@ def _decode_batch(
     out: list[PosteriorResult] = []
     for b, (seq, post) in enumerate(zip(batch.sequences, posterior.unpad(), strict=True)):
         regime_path = np.asarray(space.index.regime_of[paths[b, : seq.observations.shape[0]]])
-        ic = information_criteria(
-            float(post.loglik), n_free, np.asarray(post.smoothed), mask=np.asarray(seq.mask)
+        ic = information_criteria(  # entropy over regimes, not phases / elapsed times (ST-69)
+            float(post.loglik), n_free, np.asarray(post.regime_smoothed()), mask=np.asarray(seq.mask)
         )
         out.append(
             PosteriorResult(
@@ -160,8 +160,8 @@ def decode(
 
     manager = ParamManager(spec.param_specs)
     loglik = float(posterior.loglik)
-    smoothed = np.asarray(posterior.smoothed)
-    ic = information_criteria(loglik, manager.n_free, smoothed, mask=np.asarray(data.mask))
+    regime_smoothed = np.asarray(posterior.regime_smoothed())  # ICL entropy over regimes (ST-69)
+    ic = information_criteria(loglik, manager.n_free, regime_smoothed, mask=np.asarray(data.mask))
 
     drawn = (
         _regime_samples(fit, space, SequenceBatch.of(data).padded(), samples, seed)[:, 0, :]

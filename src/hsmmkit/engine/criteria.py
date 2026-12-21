@@ -2,7 +2,15 @@
 
 `p` is `ParamManager.n_free`, `T` the number of unmasked steps and `ell` the log-likelihood:
 `AIC = 2p - 2 ell`, `BIC = p log T - 2 ell`, `ICL = BIC + 2 H(gamma)` with
-`H(gamma) = -sum_t sum_s gamma_t(s) log gamma_t(s)` the entropy of the smoothed expanded posterior.
+`H(gamma) = -sum_t sum_i gamma_t(i) log gamma_t(i)` the entropy of the smoothed **regime** posterior.
+
+ICL penalizes uncertainty about the classification, i.e. the regime labels (Biernacki et al. 2000).
+The phase of the expanded engine and the elapsed time of the explicit engine belong to the duration
+representation, not to the labels: their entropy would add up to `T log r` for a model whose regimes are
+identified with certainty, make ICL differ between the two engines for the same model and favour
+geometric sojourns in a model comparison. Callers pass the regime marginals (`Posterior.regime_smoothed()`,
+ST-69). The sum of marginal entropies is used (the regime path of an HSMM is not Markov, so its joint
+entropy has no closed form here).
 """
 
 from __future__ import annotations
@@ -44,7 +52,8 @@ def information_criteria(
     Args:
         loglik: log-likelihood `ell`.
         n_params: `p = ParamManager.n_free`.
-        smoothed: `(T, S)` smoothed expanded posterior.
+        smoothed: `(T, N)` smoothed **regime** posterior (`Posterior.regime_smoothed()`), not the expanded
+            or `(regime, elapsed)` states.
         mask: optional `(T, M)` observation mask; `T` counts steps where every series is observed.
 
     Raises:

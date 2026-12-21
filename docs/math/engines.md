@@ -52,7 +52,8 @@ same regime path can tie exactly.
 `engine/criteria.py`: with $p$ = `ParamManager.n_free`, $T$ the number of unmasked steps and
 $\ell$ the log-likelihood, $\mathrm{AIC} = 2p - 2\ell$, $\mathrm{BIC} = p\ln T - 2\ell$ and
 $\mathrm{ICL} = \mathrm{BIC} + 2H(\gamma)$ with
-$H(\gamma) = -\sum_t\sum_s \gamma_t(s)\ln\gamma_t(s)$ over the smoothed expanded posterior.
+$H(\gamma) = -\sum_t\sum_i \gamma_t(i)\ln\gamma_t(i)$ over the smoothed **regime** posterior (phases and
+elapsed times are summed out first: they are not class labels, ST-69).
 
 ## Parallel-scan smoothing and benchmarks (E4-T07)
 
