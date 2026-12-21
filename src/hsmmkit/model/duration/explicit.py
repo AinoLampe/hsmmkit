@@ -177,14 +177,16 @@ class ExplicitDurationBase:
     def mean_sojourn(self, theta: Params, nominal_dt: float) -> Array:
         """`(N,)` untruncated mean of the discretized sojourn `d = ceil(x / dt)`, times `dt` (clock units).
 
-        The engine's pmf is `P(d) = F(d dt) - F((d-1) dt)`, so `E[d] = sum_{k >= 0} P(x > k dt)`, which is
-        about half a step more than `E[x] / dt` (ST-70). The first `MEAN_SUM_TERMS` terms are summed; the rest
-        is the Euler-Maclaurin remainder `int_K^inf S + S(K) / 2` with the family's closed-form excess mean
-        (error below `f(K dt) dt / 12`, negligible). Families without a continuous law override this.
+        The engine's pmf (before the `D_max` truncation; `mean_sojourn_steps_truncated` is the truncated one)
+        is `P(d) = F(d dt) - F((d-1) dt)`, so `E[d] = sum_{k >= 0} P(x > k dt)`, which is about half a step
+        more than `E[x] / dt` (ST-70). The `k = 0` term is 1 exactly (and is not evaluated: `log 0` in the
+        lognormal CDF would give NaN gradients); terms `1 <= k < MEAN_SUM_TERMS` are summed, the rest is the
+        Euler-Maclaurin remainder `int_K^inf S + S(K) / 2` with the family's closed-form excess mean (leading
+        error term `f(K dt) dt / 12` steps, negligible). Families without a continuous law override this.
         """
-        k = jnp.arange(MEAN_SUM_TERMS, dtype=jnp.float64)[:, None]
+        k = jnp.arange(1, MEAN_SUM_TERMS, dtype=jnp.float64)[:, None]
         survival = self._tail_one(theta, None, k, nominal_dt)  # type: ignore[arg-type]  # (K, N): P(x > k dt)
-        head = jnp.sum(survival, axis=0)
+        head = 1.0 + jnp.sum(survival, axis=0)
         a = MEAN_SUM_TERMS * nominal_dt
         rest = self._excess_mean(theta, a) / nominal_dt + 0.5 * self._tail_one(
             theta, None, MEAN_SUM_TERMS, nominal_dt
