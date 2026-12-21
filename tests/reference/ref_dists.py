@@ -6,6 +6,8 @@ for `hsmmkit.model.dists` golden tests.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 from scipy import stats
 
@@ -58,7 +60,9 @@ def lkj_log_normalizer(m: int, eta: float) -> float:
     return float(total)
 
 
-def covariance_cholesky_logpdf(chol: np.ndarray, eta: float, log_scale_pdf: object = None) -> float:
+def covariance_cholesky_logpdf(
+    chol: np.ndarray, eta: float, log_scale_pdf: Callable[[np.ndarray], float] | None = None
+) -> float:
     """`log p(L)` of `p(Sigma) = prod_i p_s(s_i) LKJ(C | eta)`, via Sigma (ST-76).
 
     `|dSigma / dL| = 2^M prod_i L_ii^(M - i + 1)` (Cholesky map) and `|dSigma / d(s, C)| = 2^M prod_i s_i^M`
@@ -74,5 +78,5 @@ def covariance_cholesky_logpdf(chol: np.ndarray, eta: float, log_scale_pdf: obje
     lkj = (eta - 1.0) * log_det_c - lkj_log_normalizer(m, eta)
     i = np.arange(1, m + 1)
     log_jac = np.sum((m - i + 1) * np.log(np.diag(chol))) - m * np.sum(np.log(s))
-    scale = 0.0 if log_scale_pdf is None else float(log_scale_pdf(s))  # type: ignore[operator]
+    scale = 0.0 if log_scale_pdf is None else float(log_scale_pdf(s))
     return float(lkj + log_jac + scale)
