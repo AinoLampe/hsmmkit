@@ -53,6 +53,8 @@ from hsmmkit.utils.rng import PURPOSE_MCMC, key_for
 from hsmmkit.utils.typing import Array
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from hsmmkit.config.schema import EstimationSection
     from hsmmkit.data.batch import PaddedBatch
     from hsmmkit.model.params import Params
@@ -125,6 +127,26 @@ def _versions() -> dict[str, str]:
 
     az = optional_import("arviz", extra="bayes")
     return {"numpyro": numpyro.__version__, "arviz": str(az.__version__), "jax": jax.__version__}
+
+
+def _potential_fn(
+    spec: ModelSpec, space: StateSpace, engine: BatchedEngine, manager: ParamManager, pb: PaddedBatch
+) -> Callable[[Array], Array]:
+    """NUTS potential: the negative log-density of `u` (ST-66: MAP objective plus `-log|det dθ/du|`)."""
+
+    def potential(u: Array) -> Array:
+        return _objective(
+            u,
+            space,
+            pb,
+            spec,
+            engine,  # type: ignore[arg-type]
+            manager,
+            use_priors=True,
+            log_det_jacobian=True,
+        )
+
+    return potential
 
 
 class MCMCEstimator:
@@ -315,9 +337,7 @@ class MCMCEstimator:
         """NumPyro NUTS: constrained draws `(chain, draw, *shape)` and the sampler statistics."""
         infer = optional_import("numpyro.infer", extra="bayes")
 
-        def potential(u: Array) -> Array:
-            return _objective(u, space, pb, spec, engine, manager, True, True)  # type: ignore[arg-type]
-
+        potential = _potential_fn(spec, space, engine, manager, pb)
         n = int(u_map.shape[0])
         chains = m_cfg.chains
         keys = [key_for(seed, PURPOSE_MCMC, c) for c in range(chains)]
