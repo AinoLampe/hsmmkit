@@ -29,7 +29,7 @@ from hsmmkit.evaluation.metrics.predictive import one_step_mixture_weights, pit_
 from hsmmkit.evaluation.metrics.registry import resolve
 from hsmmkit.evaluation.padding import pad_dataset
 from hsmmkit.evaluation.results import BacktestResult
-from hsmmkit.inference.covariate_forecasters import _unified_covariates, make_forecaster
+from hsmmkit.inference.covariate_forecasters import make_forecaster, unified_covariates
 from hsmmkit.inference.decode import decode
 from hsmmkit.inference.forecast import MonteCarloForecaster
 from hsmmkit.model.build import build_model_spec, required_own_lags, required_series_support
@@ -508,15 +508,19 @@ def _forecast_fold(
     n_rows = int(obs_np.shape[0])
     # Covariate row `o + 1` is the lagged value usable at step `o + 1`, known at the end of origin `o`
     # (CLAUDE.md §3.7): the first forecast step uses it, as the likelihood does (ST-71).
-    unified = _unified_covariates(data) if data.prep_stats.cov_names else None
+    unified = unified_covariates(data) if data.prep_stats.cov_names else None
     rows: list[OriginRow] = []
     taken: dict[str, list[dict[str, Any]]] = {h.name: [] for h in hooks}
     for o in origins:
         post = _filter_posterior(log_alpha[: o + 1], loglik, space, engine_tag)
         data_o = data.window(0, o + 1)
-        # The last row has no successor in `data`; it is never scored (no realized value), so its own row
-        # stands in there.
-        nxt = min(o + 1, n_rows - 1)
+        # The fold schedule keeps `o + max_h < T`, so row `o + 1` exists; a stale stand-in would be silent.
+        if o + 1 >= n_rows:
+            raise DataError(
+                f"backtest origin {o} has no covariate row after it (T = {n_rows})",
+                path="evaluation.backtest",
+            )
+        nxt = o + 1
         forecast = mc.forecast(
             fitted,
             data_o,
