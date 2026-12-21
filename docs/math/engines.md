@@ -39,6 +39,16 @@ remaining sojourn is $(r_i - c + 1)/a_i(t)$ steps, and the phase-based lower bou
 $(c - 1)/a_i(t)$; both are averaged over the phase marginals conditional on regime $i$ (0 where the regime has no mass).
 Exact elapsed-duration posteriors come from the explicit-duration engine.
 
+**Definition (ST-75).** `expected_remaining_steps` is $E[K \mid z_t = i]$ with $K$ the number of steps from $t$ up to
+and including the last step of the current segment, so the current step counts: at a regime's entry it equals the mean
+sojourn, and a geometric duration with exit probability $a$ gives $1/a$ (the future steps after $t$ are $K - 1$). The
+advance probability is the per-state $a_s(t)$ of $A_t$ (`statespace.transitions.state_advance_prob`), so `pair`
+conditioning and absorbing regimes are handled as the engine handles them; an absorbing regime is never left and its
+value is $+\infty$. On an explicit-engine posterior (elapsed $e$) the same quantity is
+$E[d - e + 1 \mid d \ge e] = \sum_{k \ge e} S(k) / S(e)$ with $S(k) = P(d \ge k)$, from the pmf at the segment's start.
+Both condition on the phase (elapsed time) only: on filtered probabilities the two engines agree, on smoothed ones the
+value is an approximation (future observations also inform the end of the segment).
+
 ## Viterbi and information criteria (E4-T05)
 
 `engine/viterbi.py` runs max-product on the expanded space in log space:

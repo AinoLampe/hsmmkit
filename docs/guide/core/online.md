@@ -46,9 +46,9 @@ state = load_state("run/state", fit)  # PersistenceError if it belongs to anothe
   below `p_off`, so a path that hovers around `p_on` does not flap; `use: smoothed` takes the fixed-lag marginal
   (needs `lag > 0`). A remaining-duration rule `{regime, remaining_duration_below: d, p_min}` fires when
   `P(regime) >= p_min` and the expected remaining duration of the current segment
-  (`sum_c P(phase c | regime) (r - c + 1) / a(t)` steps, times `nominal_dt`; phase-type durations) is below `d`; it
-  switches off when the remaining duration exceeds `1.2 d` (fixed hysteresis factor) or `P(regime)` drops below
-  `p_min`.
+  (`sum_c P(phase c | regime) (r - c + 1) / a(t)` steps, the current step included, times `nominal_dt`; phase-type
+  durations) is below `d`; it switches off when the remaining duration exceeds `1.2 d` (fixed hysteresis factor) or
+  `P(regime)` drops below `p_min`. An absorbing regime has an infinite remaining duration and never fires.
 * **Forecasting.** `filt.forecast(state, horizon, n_sim, data, covariate_forecaster=..., seed=...)` samples from
   `softmax(state.log_alpha)` with the offline Monte-Carlo forecaster; with the same seed and origin it equals the
   offline `MonteCarloForecaster.forecast` bitwise. `data` is the prepared history ending at the origin (origin
