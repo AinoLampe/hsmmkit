@@ -25,8 +25,14 @@ forecaster and an integer seed.
 The step sizes follow the calendar: the next weekdays after the last observation (see
 [Time conventions](time.md)). All randomness derives from one integer seed
 (`key_for(seed, PURPOSE_FORECAST)`), so a forecast is bitwise reproducible for a fixed seed and backend.
-The first forecast step uses the last *observed* covariate row; the covariate that becomes known at the
-origin is not used yet.
+Covariate rows. Row `t` is the lagged value usable at step `t` (known at the end of step `t-1`), and the
+likelihood builds `A_t` from row `t`. The first forecast step `T+1` therefore uses row `T+1` (code index `T`): with
+`lag >= 1` it only reads prints dated at or before the end of the last observation, so it is known at the origin.
+The data layer computes it (`Preparer.transform_with_next`, kept by `Project.load_data` and written to
+`next_covariates.json`) and the forecast takes it as `next_covariates`. It is row 0 of every covariate path: `freeze`
+repeats it and the other forecasters start from it. In a walk-forward backtest the origin `o` uses row `o+1` of the
+dataset, also for the exact one-step mixture of `log_score_mixture`. Without the row (no raw inputs, or a covariate
+past `max_staleness`) the last observed row stands in, which is one step stale, and a `UserWarning` says so.
 
 ## Covariate forecasters
 
