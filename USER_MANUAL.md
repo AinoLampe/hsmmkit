@@ -909,7 +909,7 @@ Verified (horizon 10, two regimes, three quantile levels, one series): 70 rows =
 | File | Content |
 |---|---|
 | `backtest_metrics.parquet` | long: `fold`, `horizon`, `metric`, `value`; a dict-valued metric is spread as `<metric>.<key>` |
-| `backtest_folds.parquet` | the fold table: train and test index ranges (the end is exclusive), their timestamps, `fit_time`, and the fit summary (`objective`, `loglik`, `converged`, `n_iter`, `restart_gap`) |
+| `backtest_folds.parquet` | the fold table: train and test index ranges (the end is exclusive), their timestamps, `fit_time`, and the fit summary (`objective`, `loglik`, `converged`, `n_iter`, `restart_gap` in nats) |
 | `backtest_summary.parquet` | `horizon`, `metric`, `mean`, `sd`, `n` across folds |
 | `backtest.json` | configuration, seed, snapshot identifiers, number of free parameters, package versions, wall time (read by `compare --reuse`) |
 | `report.md` | header, model, fit, diagnostics (with warnings), backtest summary, timings |
@@ -1182,7 +1182,7 @@ candidate values from `model.lattice`).
 
 `fit_report.json` carries the restart table and a `diagnostics` section with warnings where relevant:
 
-* `restart_dispersion`: the two best restarts differ by more than 1 %. The likelihood is multimodal; raise `restarts`.
+* `restart_dispersion`: the objectives of the two best (converged) restarts differ by more than 2 nats (ADR-0029). The likelihood is multimodal; raise `restarts`.
 * `regime_occupancy`: a regime holds less than 2 % of the steps. Too many regimes, or fixed parameters that do not fit.
 * `label_switching_risk`: regimes may have been permuted during estimation.
 * `pseudo_residuals`, `ppc`: adequacy checks (§15.3).
