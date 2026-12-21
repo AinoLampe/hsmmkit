@@ -31,9 +31,10 @@ and the closed-form M-steps per iteration, compiled as one function. M-steps: em
 `a_k = advance_k / occupancy_k`, `rate = -log(1 - a_k) / dt` (geometric / negative-binomial durations, constant
 step); the jump rows `pi_rj ~ jump[r, j]` (+ the Dirichlet pseudo-counts `alpha - 1` when `use_priors`), also under a
 topology (`transition.a`); `initial_state: free` from `gamma1`. `fixed` entries are kept and `bounded` ones clipped.
-The log-likelihood is non-decreasing (`HSMMKIT_DEBUG=1` raises on a decrease beyond `1e-10`); it stops when the gain
-is `<= tol_f max(1, |loglik|)` or at `max_iter`. Multi-start uses MAP's init methods and keys, the best final
-log-likelihood wins.
+The monitored objective, the log-likelihood (or the log-posterior `loglik + log p` with `use_priors`, ST-72), is
+non-decreasing (`HSMMKIT_DEBUG=1` raises on a decrease beyond `1e-10`); it stops when the gain is
+`<= tol_f max(1, |objective|)` or at `max_iter`. Multi-start uses MAP's init methods and keys, the best final
+objective wins.
 
 **ECM.** A block without a closed form (covariate links, irregular steps, families whose `m_step` is `None` such as
 Student-t, tied or ordered parameters) is updated by maximizing its expected complete-data log-likelihood with the
