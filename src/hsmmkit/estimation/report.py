@@ -124,17 +124,32 @@ def _ordering_check(theta: dict[str, Array], spec: ModelSpec) -> tuple[dict[str,
 
 
 def _restart_dispersion(restarts: pd.DataFrame, gap_nats: float = RESTART_GAP_NATS) -> dict[str, object]:
-    """Absolute gap (nats) between the two best finite restart objectives; warns above `gap_nats`."""
+    """Absolute gap (nats) between the two best finite restart objectives; warns above `gap_nats`.
+
+    Only converged restarts count when at least two did (a restart stopped by `max_iter` can sit many nats
+    above its optimum, which is not multimodality); otherwise every finite restart counts and the warning
+    says that unconverged restarts are included.
+    """
     objectives = restarts["objective"].to_numpy(dtype=np.float64)
-    finite = np.sort(objectives[np.isfinite(objectives)])
-    if finite.size < 2:
-        return _entry(0.0)
-    gap = float(finite[1]) - float(finite[0])
-    warning = (
-        f"likely multimodality: the two best restarts differ by {gap:.3g} nats (> {gap_nats:g})"
-        if gap > gap_nats
-        else None
+    finite = np.isfinite(objectives)
+    converged = (
+        restarts["converged"].to_numpy(dtype=bool)
+        if "converged" in restarts.columns
+        else np.ones_like(finite)
     )
+    use = finite & converged
+    mixed = int(use.sum()) < 2
+    if mixed:
+        use = finite
+    ranked = np.sort(objectives[use])
+    if ranked.size < 2:
+        return _entry(0.0)
+    gap = float(ranked[1]) - float(ranked[0])
+    warning = None
+    if gap > gap_nats:
+        warning = f"likely multimodality: the two best restarts differ by {gap:.3g} nats (> {gap_nats:g})"
+        if mixed and not bool(np.all(converged[finite])):
+            warning += "; unconverged restarts are included (raise max_iter)"
     return _entry(gap, warning)
 
 

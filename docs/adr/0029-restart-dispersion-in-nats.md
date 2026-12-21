@@ -1,8 +1,7 @@
 # ADR-0029: Restart dispersion as an absolute gap in nats
 
-- Status: accepted (audit ticket ST-73, owner-approved)
-- Date: 2026-12-21
-- Amends: the fit-report diagnostic of concept §4.10 / E5-T04 ("warn if best two objectives differ by > 1 %")
+Status: accepted (audit ticket ST-73, owner-approved). Date: 2026-12-21. Amends the fit-report diagnostic of
+concept §4.10 / E5-T04 ("warn if best two objectives differ by > 1 %").
 
 ## Context
 
@@ -15,7 +14,16 @@ while near `|J| ~ 0` a gap of 1e-6 nats was flagged.
 ## Decision
 
 The diagnostic reports the absolute gap `J2 - J1` in nats and warns above `restart_gap_nats = 2.0` (a likelihood
-ratio of `e^2 ~ 7.4`). The threshold is a keyword of `estimation.report.diagnose` (no config field).
+ratio of `e^2 ~ 7.4`: a posterior-density ratio for MAP, an ELBO difference for VB; close to `chi2_1(0.95) / 2`).
+Only converged restarts count when at least two converged: a restart stopped by `max_iter` can sit many nats above
+its optimum. The threshold is a keyword of `estimation.report.diagnose` (no config field).
+
+## Alternatives
+
+- Keep the relative rule: depends on `T` and the data units (the defect above).
+- A threshold scaled to `tol_f max(1, |J|)`: the residual of converged restarts is orders of magnitude below 2 nats
+  for every `T` in scope, so the scaling adds a knob without changing a flag.
+- A BIC-type `0.5 log T`: restarts compare the same model, so no dimension penalty applies.
 
 ## Consequences
 
