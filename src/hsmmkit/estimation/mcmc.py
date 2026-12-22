@@ -43,7 +43,7 @@ from hsmmkit.estimation.results import FitResult
 from hsmmkit.interop.arviz import summary_table, to_inference_data
 from hsmmkit.model.lattice import has_identifiability_guard
 from hsmmkit.model.params.manager import ParamManager
-from hsmmkit.model.params.priors import CholeskyDiagPrior, LogNormalPrior, NormalPrior
+from hsmmkit.model.params.priors import LkjPrior, LogNormalPrior, NormalPrior
 from hsmmkit.plugins import REGISTRY, provenance_of
 from hsmmkit.statespace.builders import build_expanded, build_explicit
 from hsmmkit.utils.errors import ConfigError, NumericalError
@@ -66,6 +66,8 @@ __all__ = ["MCMCEstimator", "improper_parameters", "with_default_priors"]
 
 _IMPROPER = ("real", "positive", "nu_gt_2", "cholesky", "increasing", "increasing_positive")
 R_HAT_LIMIT = 1.05
+_DEFAULT_SD_PRIOR = LogNormalPrior(mean_log=0.0, sd=3.0)
+"""Default prior on the standard deviations of a Cholesky-factor covariance (with LKJ on `C`, ST-76)."""
 
 
 def _modes(spec: ParamSpec) -> tuple[str, ...]:
@@ -83,7 +85,7 @@ def _default_prior(spec: ParamSpec) -> Any:  # noqa: ANN401
     if spec.domain == "nu_gt_2":
         return LogNormalPrior(mean_log=float(np.log(10.0)), sd=1.5)
     if spec.domain == "cholesky":
-        return CholeskyDiagPrior(LogNormalPrior(mean_log=0.0, sd=3.0))
+        return LkjPrior(eta=1.0, scale=_DEFAULT_SD_PRIOR)  # std devs x uniform C
     return None
 
 
@@ -98,9 +100,15 @@ def improper_parameters(spec: ModelSpec) -> list[str]:
     for s in spec.param_specs:
         if s.name.startswith(tuple(joint)):
             continue
-        if s.domain in _IMPROPER and "free" in _modes(s) and s.tie_group is None:
+        flat = s.domain in _IMPROPER and "free" in _modes(s) and s.tie_group is None
+        if flat or _flat_scale_lkj(s):
             out.append(s.name)
     return out
+
+
+def _flat_scale_lkj(spec: ParamSpec) -> bool:
+    """An `LkjPrior` without a `scale` prior is flat on the standard deviations: improper in `L` (ST-76)."""
+    return isinstance(spec.prior, LkjPrior) and spec.prior.scale is None and "prior" in _modes(spec)
 
 
 def with_default_priors(spec: ModelSpec) -> ModelSpec:
@@ -118,6 +126,10 @@ def with_default_priors(spec: ModelSpec) -> ModelSpec:
                 )
                 new.append(dataclasses.replace(s, mode=prior_modes, prior=prior))
                 continue
+        if _flat_scale_lkj(s):  # keep the configured eta, add the default scale prior on the std devs
+            assert isinstance(s.prior, LkjPrior)
+            new.append(dataclasses.replace(s, prior=LkjPrior(eta=s.prior.eta, scale=_DEFAULT_SD_PRIOR)))
+            continue
         new.append(s)
     return dataclasses.replace(spec, param_specs=tuple(new))
 
