@@ -114,7 +114,10 @@ mandatory post-fit checks, each entry `{"value": ..., "warning": str | None}`:
   -- no `scipy` runtime dependency).
 - `ordering_check` / `label_switching_risk`: whether `sigma`/`s` is ascending, and whether that matters
   (it doesn't if `has_identifiability_guard(spec)`).
-- `restart_dispersion`: relative gap between the best two restart objectives; warns above `1%`.
+- `restart_dispersion`: absolute gap in nats between the best two restart objectives (negative log-likelihoods or
+  log-posteriors; `-ELBO` for VB, where it is an ELBO difference; MCMC reports its MAP start's restarts); warns
+  above 2 nats (`diagnose(..., restart_gap_nats=2.0)`). Only converged restarts count when at least two did. An
+  absolute gap does not depend on `T` or on the units of the data, which a relative gap did (ST-73, ADR-0029).
 - `timings`: total and per-restart wall time, restart count.
 
 `std_errors(objective, u_hat, manager) -> dict[str, Array] | None`: `H = hessian(objective.value)(u_hat)`

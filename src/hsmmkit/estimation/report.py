@@ -37,7 +37,10 @@ if TYPE_CHECKING:
     from hsmmkit.utils.typing import Array
 
 OCCUPANCY_WARN_THRESHOLD = 0.02
-DISPERSION_WARN_THRESHOLD = 0.01
+# Restart dispersion (ST-73, ADR-0029): the gap between the two best restart objectives in nats. Objectives
+# are negative log-likelihoods / log-posteriors, so differences are on an absolute scale (independent of T
+# and of the data units); 2 nats is a likelihood ratio of e^2 ~ 7.4, the scale of a difference that matters.
+RESTART_GAP_NATS = 2.0
 _PIT_EPS = 1e-6
 
 _SCALE_NAMES = ("emission.scale", "emission.sigma", "emission.s")
@@ -83,21 +86,50 @@ def _ordering_check(theta: dict[str, Array], spec: ModelSpec) -> tuple[dict[str,
     return _entry(sorted_ok), _entry(risk)
 
 
-def _restart_dispersion(restarts: pd.DataFrame) -> dict[str, object]:
+def _restart_dispersion(restarts: pd.DataFrame, gap_nats: float = RESTART_GAP_NATS) -> dict[str, object]:
+    """Absolute gap (nats) between the two best finite restart objectives; warns above `gap_nats`.
+
+    Only converged restarts count when at least two did (a restart stopped by `max_iter` can sit many nats
+    above its optimum, which is not multimodality); otherwise every finite restart counts and the warning
+    says that unconverged restarts are included.
+    """
     objectives = restarts["objective"].to_numpy(dtype=np.float64)
-    finite = np.sort(objectives[np.isfinite(objectives)])
-    if finite.size < 2:
+    finite = np.isfinite(objectives)
+    converged = (
+        restarts["converged"].to_numpy(dtype=bool)
+        if "converged" in restarts.columns
+        else np.ones_like(finite)
+    )
+    use = finite & converged
+    mixed = int(use.sum()) < 2
+    if mixed:
+        use = finite
+    ranked = np.sort(objectives[use])
+    if ranked.size < 2:
         return _entry(0.0)
-    scale = max(abs(float(finite[0])), 1e-12)
-    gap = abs(float(finite[1]) - float(finite[0])) / scale
-    warning = "likely multimodality" if gap > DISPERSION_WARN_THRESHOLD else None
+    gap = float(ranked[1]) - float(ranked[0])
+    warning = None
+    if gap > gap_nats:
+        warning = f"likely multimodality: the two best restarts differ by {gap:.3g} nats (> {gap_nats:g})"
+        if mixed and not bool(np.all(converged[finite])):
+            warning += "; unconverged restarts are included (raise max_iter)"
     return _entry(gap, warning)
 
 
 def diagnose(
-    fit: FitResult, spec: ModelSpec, space: StateSpace, engine: InferenceEngine, data: PreparedDataset
+    fit: FitResult,
+    spec: ModelSpec,
+    space: StateSpace,
+    engine: InferenceEngine,
+    data: PreparedDataset,
+    *,
+    restart_gap_nats: float = RESTART_GAP_NATS,
 ) -> dict[str, object]:
-    """The concept's mandatory post-fit diagnostics, each `{"value": ..., "warning": str | None}`."""
+    """The concept's mandatory post-fit diagnostics, each `{"value": ..., "warning": str | None}`.
+
+    `restart_dispersion` is the absolute gap in nats between the two best restart objectives (warning above
+    `restart_gap_nats`, ST-73).
+    """
     theta = fit.params
     posterior = engine.forward_backward(theta, spec, space, data)
     viterbi_path = engine.viterbi(theta, spec, space, data)
@@ -133,7 +165,7 @@ def diagnose(
         **pit_entries,
         "ordering_check": ordering_ok,
         "label_switching_risk": label_switching_risk,
-        "restart_dispersion": _restart_dispersion(fit.restarts),
+        "restart_dispersion": _restart_dispersion(fit.restarts, restart_gap_nats),
         "timings": _entry(
             {
                 "wall_s_total": float(fit.restarts["wall_s"].sum()),

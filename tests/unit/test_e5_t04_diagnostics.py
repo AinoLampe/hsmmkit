@@ -104,24 +104,36 @@ def test_e5_t04_occupancy_warning_on_a_4_state_fit_of_2_state_data() -> None:
     assert diag["regime_occupancy"]["warning"] is not None
 
 
-def test_e5_t04_restart_dispersion_warns_on_a_2_percent_gap() -> None:
-    """AC1: two restarts with objectives differing by 2% trigger the dispersion warning."""
+def test_e5_t04_restart_dispersion_warns_on_a_gap_above_two_nats() -> None:
+    """AC1 (amended by ST-73 / ADR-0029): two best restarts 3 nats apart trigger the dispersion warning."""
     spec, space, engine, data, theta, u0 = _four_state_case(t_len=60)
     rows = [
         {"objective": -100.0, "loglik": 100.0},
-        {"objective": -98.0, "loglik": 98.0},
+        {"objective": -97.0, "loglik": 97.0},
         {"objective": -90.0, "loglik": 90.0},
     ]
     fit = _fake_fit(spec, theta, u0, rows)
 
     diag = diagnose(fit, spec, space, engine, data)
 
-    assert diag["restart_dispersion"]["value"] == pytest.approx(0.02, abs=1e-9)
+    assert diag["restart_dispersion"]["value"] == pytest.approx(3.0, abs=1e-12)
     assert diag["restart_dispersion"]["warning"] is not None
 
 
+def test_st73_diagnose_passes_the_threshold_keyword() -> None:
+    """`diagnose(..., restart_gap_nats=5.0)`: the 3-nat gap of AC1 no longer warns (ST-73)."""
+    spec, space, engine, data, theta, u0 = _four_state_case(t_len=60)
+    rows = [{"objective": -100.0, "loglik": 100.0}, {"objective": -97.0, "loglik": 97.0}]
+    fit = _fake_fit(spec, theta, u0, rows)
+    assert (
+        diagnose(fit, spec, space, engine, data, restart_gap_nats=5.0)["restart_dispersion"]["warning"]
+        is None
+    )
+    assert diagnose(fit, spec, space, engine, data)["restart_dispersion"]["warning"] is not None
+
+
 def test_e5_t04_restart_dispersion_silent_on_a_tiny_gap() -> None:
-    """No dispersion warning when the best two restarts are within 1%."""
+    """No dispersion warning when the best two restarts are within 2 nats."""
     spec, space, engine, data, theta, u0 = _four_state_case(t_len=60)
     rows = [{"objective": -100.0, "loglik": 100.0}, {"objective": -100.5, "loglik": 100.5}]
     fit = _fake_fit(spec, theta, u0, rows)
