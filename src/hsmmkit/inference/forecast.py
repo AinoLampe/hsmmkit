@@ -29,7 +29,7 @@ import numpy as np
 
 from hsmmkit.inference.covariate_forecasters import ColumnMap, _unified_covariates
 from hsmmkit.inference.results import ForecastResult
-from hsmmkit.inference.simulate import _simulate_one_path
+from hsmmkit.inference.simulate import _draw_jump, _simulate_one_path
 from hsmmkit.utils.clock import future_grid
 from hsmmkit.utils.errors import ConfigError, NumericalError
 from hsmmkit.utils.rng import FORECAST_COVARIATES, FORECAST_PATHS, PURPOSE_FORECAST, key_for
@@ -237,10 +237,9 @@ def _explicit_path(
         j, e, d = carry
         z_pi_k, z_d_k, key_k = xs
         key_j, key_d = jax.random.split(key_k)
-        ended = e >= d
         pi = spec.transition.jump_probs_t(theta, z_pi_k, space.layout)[j]
-        log_pi = jnp.where(pi > 0, jnp.log(jnp.where(pi > 0, pi, 1.0)), -jnp.inf)
-        j_new = jax.random.categorical(key_j, log_pi).astype(jnp.int64)
+        j_new, can_leave = _draw_jump(key_j, pi)
+        ended = (e >= d) & can_leave  # an absorbing regime is never left (ST-68)
         d_new = (jax.random.categorical(key_d, pmf(z_d_k)[j_new]) + 1).astype(jnp.int64)
         j2 = jnp.where(ended, j_new, j)
         e2 = jnp.where(ended, jnp.int64(1), e + 1)
@@ -298,6 +297,8 @@ def forecast_paths_explicit(
     z_d_hist: Array | None = None,
 ) -> ForecastPaths:
     """`forecast_paths` for the explicit-duration engine: origin `(regime, elapsed)`, then duration draws.
+
+    Simulated and forecast paths never leave an absorbing regime (ST-68).
 
     `log_alpha_t` is the `(N * D_max,)` last row of the explicit engine's filtered `log_alpha` (state
     `j * D_max + e - 1`). `z_d_hist (T, K_d)` is the observed duration-covariate block: with entry-time
