@@ -64,14 +64,41 @@ def _absorbing_states(spec: ModelSpec, space: StateSpace) -> Array | None:
     return jnp.asarray(np.isin(np.asarray(space.index.regime_of), topology.absorbing))
 
 
+def _state_advance(
+    spec: ModelSpec, space: StateSpace, absorb: Array | None, theta: Params, dt_t: Array, z_d_t: Array | None
+) -> Array:
+    a_rate = spec.duration.advance_prob_t(theta, dt_t, z_d_t)  # (n_rates,)
+    if a_rate.shape[0] != space.n_rates:
+        raise DataError(
+            f"theta['duration.rate'] has {a_rate.shape[0]} rows, expected n_rates={space.n_rates} "
+            f"(duration_conditioning={spec.duration_conditioning!r})",
+            path="duration.rate",
+        )
+    a_state = a_rate[space.rate_index_of]  # (S,)
+    if absorb is not None:
+        a_state = jnp.where(absorb, 0.0, a_state)  # absorbing regimes never advance or leave
+    return a_state
+
+
+def state_advance_prob(
+    spec: ModelSpec, space: StateSpace, theta: Params, dt_t: Array, z_d_t: Array | None = None
+) -> Array:
+    """`(S,)` per-state advance probability of one step, exactly as `A_t` uses it (ST-75).
+
+    `a_s = advance_prob_t(theta, dt_t, z_d_t)[rate_index_of[s]]` (so `pair` conditioning and time-step memory
+    are covered), and `0` for every state of an absorbing regime (E12-T03): such a regime never advances a
+    phase and never leaves. The single source of truth for the exit structure of the jump-mode engines;
+    `engine.augmented` and the online filter read it instead of `spec.duration.advance_prob`.
+    """
+    return _state_advance(spec, space, _absorbing_states(spec, space), theta, dt_t, z_d_t)
+
+
 def _make_jump_transition_fn(spec: ModelSpec, space: StateSpace) -> TransitionFn:
     s = space.n_expanded
     row_of_state = space.index.row_of_state
     next_phase_state = space.next_phase_state
     is_last_phase = space.is_last_phase
     exit_targets = space.exit_targets
-    rate_index_of = space.rate_index_of
-    n_rates = space.n_rates
     diag_idx = jnp.arange(s)
     absorb = _absorbing_states(spec, space)
 
@@ -79,16 +106,7 @@ def _make_jump_transition_fn(spec: ModelSpec, space: StateSpace) -> TransitionFn
         theta: Params, z_pi_t: Array | None, z_d_t: Array | None, dt_t: Array
     ) -> tuple[Array, Array]:
         """`A_t` from `stay`/`advance`/`exit` scatter-adds over precomputed index arrays."""
-        a_rate = spec.duration.advance_prob_t(theta, dt_t, z_d_t)  # (n_rates,)
-        if a_rate.shape[0] != n_rates:
-            raise DataError(
-                f"theta['duration.rate'] has {a_rate.shape[0]} rows, expected n_rates={n_rates} "
-                f"(duration_conditioning={spec.duration_conditioning!r})",
-                path="duration.rate",
-            )
-        a_state = a_rate[rate_index_of]  # (S,)
-        if absorb is not None:
-            a_state = jnp.where(absorb, 0.0, a_state)  # absorbing regimes never advance or leave
+        a_state = _state_advance(spec, space, absorb, theta, dt_t, z_d_t)  # (S,)
 
         pi_rows = spec.transition.jump_probs_t(theta, z_pi_t, space.layout)  # (R, N)
         pi_state = pi_rows[row_of_state]  # (S, N)
@@ -125,15 +143,7 @@ def _make_steps_transition_fn(spec: ModelSpec, space: StateSpace) -> TransitionF
     def transition_fn(
         theta: Params, z_pi_t: Array | None, z_d_t: Array | None, dt_t: Array
     ) -> tuple[Array, Array]:
-        a_rate = spec.duration.advance_prob_t(theta, dt_t, z_d_t)  # (N,)
-        if a_rate.shape[0] != space.n_rates:
-            raise DataError(
-                f"theta['duration.rate'] has {a_rate.shape[0]} rows, expected n_rates={space.n_rates}",
-                path="duration.rate",
-            )
-        a_state = a_rate[regime_of]  # (S,)
-        if absorb is not None:
-            a_state = jnp.where(absorb, 0.0, a_state)
+        a_state = _state_advance(spec, space, absorb, theta, dt_t, z_d_t)  # (S,); rate_index_of = regime_of
         pi_state = spec.transition.jump_probs_t(theta, z_pi_t, space.layout)[regime_of]  # (S, N), 0 on stay
         stay = jax.nn.one_hot(regime_of, space.index.n_states, dtype=pi_state.dtype)  # (S, N)
         probs = stay * (1.0 - a_state)[:, None] + a_state[:, None] * pi_state
