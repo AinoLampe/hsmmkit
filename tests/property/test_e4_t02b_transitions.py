@@ -238,12 +238,12 @@ def test_e4_t02b_transition_fn_rejects_mismatched_duration_rate_shape() -> None:
 
 @given(n_states=st.integers(2, 5), seed=st.integers(0, 2**31 - 1))
 def test_e4_t02b_stationary_distribution_never_nan(n_states: int, seed: int) -> None:
-    """Power-iteration stationary distribution is never NaN, regardless of eigenvector sign quirks."""
-    from hsmmkit.statespace.builders import _stationary_distribution
+    """The stationary distribution (exact linear solve since ST-67) is never NaN; sign quirks cannot occur."""
+    from hsmmkit.statespace.builders import stationary_distribution
 
     rng = np.random.default_rng(seed)
     a_bar = rng.dirichlet(np.ones(n_states), size=n_states)
-    vec = np.asarray(_stationary_distribution(jnp.asarray(a_bar)))
+    vec = np.asarray(stationary_distribution(jnp.asarray(a_bar)))
     assert np.all(np.isfinite(vec))
     assert np.all(vec >= -1e-9)
     np.testing.assert_allclose(vec.sum(), 1.0, atol=1e-6)
@@ -251,7 +251,7 @@ def test_e4_t02b_stationary_distribution_never_nan(n_states: int, seed: int) -> 
 
 
 def test_e4_t02b_stationary_initial_distribution_differentiable() -> None:
-    """`jax.grad` through the `stationary` initial distribution is finite (power iteration, not eig)."""
+    """`jax.grad` through the `stationary` initial distribution is finite (linear solve, not eig)."""
     from hsmmkit.statespace.builders import initial_log_rho
 
     duration = NegBinDuration(r=(2, 3))

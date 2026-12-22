@@ -10,7 +10,6 @@ import warnings
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -218,23 +217,38 @@ def _build_rate_index(
     return len(pairs), rate_index_of
 
 
-def _stationary_distribution(a_bar: Array, n_iter: int = 500) -> Array:
-    """Power iteration for `A_bar`'s stationary row vector (`pi @ A_bar == pi`).
+def stationary_distribution(p: Array) -> Array:
+    """Stationary row vector of a row-stochastic matrix `p` (`pi @ p == pi`, `sum(pi) == 1`), exactly.
 
-    Preferred over `jnp.linalg.eig` here: the eigenvector for a general (non-symmetric) matrix is
-    only defined up to an arbitrary sign, so naively `clip(..., min=0)`-ing it zeroes the whole
-    vector (and gives `0/0 = NaN` on normalization) whenever the sign happens to come back
-    negative -- roughly half the time in practice. `jax.grad` through non-symmetric eigenvectors
-    is also unsupported by JAX. Power iteration has neither problem and is fully differentiable.
+    Solves `pi (I - P + 1 1^T) = 1^T` (ST-67). For an irreducible chain the matrix is non-singular and
+    the solution is the unique stationary distribution, periodic chains included; the solve is exact up
+    to rounding and differentiable (`jnp.linalg.solve`). A fixed number of power iterations, used before,
+    converges at the rate `|lambda_2|^n`, far too slow for persistent (HSMM) chains: with mean sojourns of
+    a few hundred steps 500 iterations left errors of tens of percent.
+
+    Requirement: a single closed class (`I - P + 1 1^T` is non-singular exactly then). A chain with a
+    transient part still has a unique solution, with zero mass on the transient states (`_safe_log` keeps
+    their log at `-inf` without NaN gradients); a topology that is not strongly connected is nevertheless
+    refused for the stationary start at model build (`model/build.py`), since zero-mass regimes give a `-inf`
+    start. Several closed classes at the *parameter* level (an allowed jump fixed to probability 0) make the
+    system singular: the solve then returns NaN, which the engines' finiteness checks turn into a
+    `NumericalError`.
+
+    The eigenvector route is avoided on purpose: the sign of a non-symmetric eigenvector is arbitrary and JAX
+    cannot differentiate through it.
     """
-    s = a_bar.shape[0]
+    s = p.shape[0]
+    ones = jnp.ones((s,), dtype=p.dtype)
+    m = jnp.eye(s, dtype=p.dtype) - p + ones[:, None] * ones[None, :]
+    vec = jnp.linalg.solve(m.T, ones)
+    vec = jnp.maximum(vec, 0.0)  # rounding noise below 0 on tiny entries
+    return vec / jnp.sum(vec)
 
-    def body(vec: Array, _: None) -> tuple[Array, None]:
-        vec = vec @ a_bar
-        return vec / jnp.sum(vec), None
 
-    vec, _ = jax.lax.scan(body, jnp.full((s,), 1.0 / s), xs=None, length=n_iter)
-    return vec
+def _safe_log(p: Array) -> Array:
+    """`log p` with `-inf` at exact zeros and no NaN gradient there (double where, CLAUDE.md 5)."""
+    pos = p > 0.0
+    return jnp.where(pos, jnp.log(jnp.where(pos, p, 1.0)), -jnp.inf)
 
 
 def initial_log_rho(spec: ModelSpec, space: StateSpace, theta: Params, nominal_dt: float = 1.0) -> Array:
@@ -262,7 +276,7 @@ def initial_log_rho(spec: ModelSpec, space: StateSpace, theta: Params, nominal_d
         z_pi0 = jnp.zeros((theta["transition.b"].shape[-1],)) if "transition.b" in theta else None
         z_d0 = jnp.zeros((theta["duration.c"].shape[-1],)) if "duration.c" in theta else None
         a_bar, _ = space.transition_fn(theta, z_pi0, z_d0, jnp.asarray(nominal_dt))
-        return jnp.log(_stationary_distribution(a_bar))
+        return _safe_log(stationary_distribution(a_bar))
     raise ConfigError(f"unknown initial distribution {spec.initial!r}", path="model.initial_state")
 
 
