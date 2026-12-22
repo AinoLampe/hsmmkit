@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 import jax.numpy as jnp
+from jax.scipy import special as jsp_special
 
 from hsmmkit.model.dists import _gamma_cdf
 from hsmmkit.model.duration.base import Params
@@ -19,7 +20,7 @@ _INIT_SHAPE = 2.0
 @register("duration", "gamma")
 @dataclass(frozen=True)
 class GammaDuration(ExplicitDurationBase):
-    """`x ~ Gamma(shape_i, scale_i)`, `d = ceil(x / dt)`; `E[x] = shape * scale`.
+    """`x ~ Gamma(shape_i, scale_i)`, `d = ceil(x / dt)`; `E[x] = shape * scale`, `E[d] ~ E[x] / dt + 1/2`.
 
     Entry-time link: `log scale_i = log scale_i^0 + c_i . z_entry`.
     """
@@ -42,12 +43,17 @@ class GammaDuration(ExplicitDurationBase):
     def _tail_one(self, theta: Params, adj: Array | None, d_max: int, dt: float) -> Array:
         return 1.0 - _gamma_cdf(d_max * dt, theta["duration.shape"], self._scale(theta, adj))
 
-    def mean_sojourn(self, theta: Params, nominal_dt: float) -> Array:
-        """`shape * scale` (clock units)."""
-        del nominal_dt
-        return theta["duration.shape"] * theta["duration.scale"]
+    def _excess_mean(self, theta: Params, a: float) -> Array:
+        """`E[(x - a)^+] = k s Q(k + 1, a / s) - a Q(k, a / s)`.
 
-    def init_from_mean_sojourn(self, mean_steps: Array, nominal_dt: float) -> Params:
-        """`shape = 2`, `scale = mean / 2` with `mean = mean_steps * nominal_dt`."""
-        mean = mean_steps * nominal_dt
+        `Q` is the regularized upper incomplete gamma function.
+        """
+        k, s = theta["duration.shape"], theta["duration.scale"]
+        return k * s * jsp_special.gammaincc(k + 1.0, a / s) - a * jsp_special.gammaincc(k, a / s)
+
+    def _init_continuous(self, mean: Array) -> Params:
+        """`shape = 2`, `scale = mean / 2`."""
         return {"duration.shape": jnp.full_like(mean, _INIT_SHAPE), "duration.scale": mean / _INIT_SHAPE}
+
+    def _rescale(self, theta: Params, ratio: Array) -> Params:
+        return {**theta, "duration.scale": theta["duration.scale"] * ratio}
