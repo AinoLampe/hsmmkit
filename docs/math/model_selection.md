@@ -29,7 +29,7 @@ snapshot.
 | Diagnostic | Meaning | Automatic warning |
 |---|---|---|
 | `regime_occupancy` | mean smoothed probability per regime | a regime below 2 %: misspecified fixed parameters or too many states |
-| `posterior_mean_duration`, `_ratio` | mean Viterbi segment length per regime, and its ratio to the fitted mean sojourn (in steps) | none (reported) |
+| `posterior_mean_duration`, `_ratio` | mean sojourn per regime on the Viterbi path (steps in the regime / completed sojourns; the right-censored last segment adds steps but no sojourn), and its ratio to the fitted untruncated mean sojourn (in steps) | `None` and a warning for a regime with fewer than 3 completed sojourns |
 | `pit_hist`, `pit_ks_statistic`, `pit_ks_pvalue` | histogram and KS test of the one-step probability integral transform, uniform when calibrated | none (reported) |
 | `ljung_box` | autocorrelation of the normal-score PIT residuals at lags 10 and 20 | none (reported) |
 | `ordering_check`, `label_switching_risk` | the `sigma` ordering holds; risk if it does not and no identifiability guard is configured | none (reported) |
