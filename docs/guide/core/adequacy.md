@@ -27,20 +27,31 @@ The one-step predictive distribution of series `m` is
 | Support | Residual |
 |---|---|
 | `real` | `r_t = Φ⁻¹(F_t(y_t))` |
-| `count`, `binary`, `categorical` | mid-distribution `u_t = ½ (F_t(y_t) + F_t(y_t − 1))`, `F_t(−1) = 0`, then `Φ⁻¹` |
+| `count`, `binary`, `categorical` | randomized PIT `u_t = F_t(y_t − 1) + V_t (F_t(y_t) − F_t(y_t − 1))`, `V_t ~ U(0, 1)`, `F_t(−1) = 0`, then `Φ⁻¹` |
 | Gaussian with `full` covariance, `M > 1` | sequential Rosenblatt transform along the series order, with the regime weights updated by the earlier series of the same step |
+| block product (`family: product` with `blocks`) | per-column marginal residuals given the past of all series; discrete columns randomized, a joint block's columns through their marginal cdfs |
 
 A correct model gives i.i.d. standard normal residuals: look at the QQ data, the Shapiro–Wilk `W` and the
 Ljung–Box tests of `r` (serial dependence left in the mean) and of `r²` (left in the variance). Unobserved steps
 have no residual. Families without a usable `cdf` are skipped with a note.
 
-!!! note "Discrete supports"
-    Mid-distribution residuals have atoms, so a Shapiro–Wilk test on a long series detects the lattice even for a
-    correct model (means below ~20, or thousands of steps). Judge discrete models by the QQ plot and `r²`
-    autocorrelation; the category order of a categorical model is arbitrary, so its residuals are only reported.
+!!! note "Discrete supports (randomized PIT, ST-77)"
+    For counts, binary and categorical data the PIT is randomized inside the jump of the predictive cdf (Dunn &
+    Smyth 1996; Brockwell 2007; ADR-0030): at the true parameters `u_t` is exactly i.i.d. `U(0, 1)` (with fitted
+    parameters approximately, as for continuous data), whatever the category order, so the Shapiro–Wilk and
+    Ljung–Box tests keep their nominal size. The fit report's PIT histogram, KS test and Ljung–Box use the same
+    randomized PIT. The draws are seeded (`pseudo_residuals(fit, data, seed=..., n_draws=...)`; `hsmmkit fit`
+    uses `project.seed`; the plot helpers take `seed=`): the same seed gives identical residuals.
+    `n_draws > 1` reports the median statistics over several randomizations: a summary that smooths the
+    randomization noise, not a calibrated p-value (it is usually conservative; only twice the median p-value is
+    guaranteed valid). The
+    mid-distribution `½ (F_t(y_t) + F_t(y_t − 1))` and the residual segment `[Φ⁻¹(F_t(y_t − 1)), Φ⁻¹(F_t(y_t))]`
+    are in `res.extra` (`pseudo_residual_mid`, `pseudo_residual_lower`, `pseudo_residual_upper`) for plots only:
+    they are discrete and under-dispersed, and a normality test on them over-rejects a correct model.
 
-`shapiro_wilk(x)` is an own implementation of Royston's AS R94 (3 ≤ n ≤ 5000; longer samples use 5000 evenly
-spaced order statistics) and equals `scipy.stats.shapiro` to better than 1e-6 in `W` and `p`.
+`shapiro_wilk(x)` is an own implementation of Royston's AS R94 (3 ≤ n ≤ 5000; longer samples use a seeded random
+subsample of 5000 values, so the p-value is indicative only) and equals `scipy.stats.shapiro` to better than
+1e-6 in `W` and `p`.
 
 ## Posterior predictive checks
 

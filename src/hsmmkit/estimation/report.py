@@ -19,8 +19,8 @@ from hsmmkit.engine.viterbi import segments
 from hsmmkit.evaluation.metrics.predictive import (
     ljung_box,
     pit_histogram,
-    pit_values,
     predictive_regime_probs,
+    randomized_pit_values,
 )
 from hsmmkit.model.lattice import has_identifiability_guard
 
@@ -175,11 +175,13 @@ def diagnose(
     data: PreparedDataset,
     *,
     restart_gap_nats: float = RESTART_GAP_NATS,
+    seed: int = 0,
 ) -> dict[str, object]:
     """The concept's mandatory post-fit diagnostics, each `{"value": ..., "warning": str | None}`.
 
     `restart_dispersion` is the absolute gap in nats between the two best restart objectives (warning above
-    `restart_gap_nats`, ST-73).
+    `restart_gap_nats`, ST-73). The PIT entries (series 0) use the randomized PIT for a discrete support
+    (`seed`, ST-77): the plain `F_t(y_t)` of a count or binary model is not uniform.
     """
     theta = fit.params
     posterior = engine.forward_backward(theta, spec, space, data)
@@ -193,7 +195,7 @@ def diagnose(
         if not hasattr(spec.emission, "cdf"):
             raise NotImplementedError("no cdf")
         pred_probs = predictive_regime_probs(posterior, theta, spec, space, data)
-        pit = pit_values(pred_probs, spec, theta, data)
+        pit = randomized_pit_values(pred_probs, spec, theta, data, seed)
         hist, ks_stat, ks_p = pit_histogram(np.asarray(pit))
         residuals = jax.scipy.stats.norm.ppf(jnp.clip(pit, _PIT_EPS, 1.0 - _PIT_EPS))
         lb = ljung_box(np.asarray(residuals), lags=(10, 20))

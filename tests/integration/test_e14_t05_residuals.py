@@ -1,4 +1,4 @@
-"""E14-T05: pseudo-residuals (continuous, mid-distribution, Rosenblatt), seed sweeps, fit-report sections."""
+"""E14-T05: pseudo-residuals (continuous, randomized PIT, Rosenblatt), seed sweeps, fit-report sections."""
 
 from __future__ import annotations
 
@@ -77,18 +77,18 @@ def test_e14_t05_masked_steps_have_no_residual(gauss_spec: Any) -> None:  # noqa
 
 
 def _poisson_data(seed: int, t_len: int = 250) -> Any:  # noqa: ANN401
-    """Poisson counts with means 30 / 120 (large means keep the mid-distribution lattice fine)."""
+    """Poisson counts with means 30 / 120."""
     z = em_models.regimes(t_len, seed)
     y = np.random.default_rng(seed).poisson(np.where(z == 0, 30, 120)).astype(float)
     return make_dataset(y[:, None], np.ones(t_len))
 
 
-def test_e14_t05_poisson_mid_distribution_residuals_are_approximately_normal(tmp_path: Path) -> None:
-    """AC3 (single seed): a correct Poisson model gives finite, nearly normal mid-distribution residuals."""
+def test_e14_t05_poisson_randomized_pit_residuals_are_approximately_normal(tmp_path: Path) -> None:
+    """AC3 (single seed): a correct Poisson model gives finite, nearly normal randomized-PIT residuals."""
     spec, _ = em_models.build(tmp_path, "poisson", "geometric")
     data = _poisson_data(0)
     res = pseudo_residuals(run_fit(spec, data, _EST, 0), data)
-    assert res.kind == "mid-distribution"
+    assert res.kind == "randomized"
     assert np.all(np.isfinite(res.residuals))
     assert float(res.table["shapiro_w"].iloc[0]) > 0.98
     assert abs(float(np.std(res.residuals)) - 1.0) < 0.1
@@ -148,10 +148,10 @@ def test_e14_t05_shapiro_wilk_pass_rates_over_50_seeds(gauss_spec: Any) -> None:
 
 @pytest.mark.slow
 def test_e14_t05_poisson_pass_rate_over_seeds(tmp_path: Path) -> None:
-    """AC3: Poisson mid-distribution residuals pass Shapiro-Wilk (5 %) on >= 80 % of 30 seeds (T = 250).
+    """AC3: Poisson pseudo-residuals pass Shapiro-Wilk (5 %) on >= 80 % of 30 seeds (T = 250).
 
-    The mid-distribution has atoms: with means 2 / 9 or at T = 1500 the test detects the lattice in every seed
-    (measured), so the pass rate depends on the means and the length; 30 / 120 at T = 250 measured 93 %.
+    Randomized PIT since ST-77 (exactly normal under the model, nominal size; the former mid-distribution
+    residuals had atoms and failed in every seed at means 2 / 9 or T = 1500, see test_st77_randomized_pit).
     """
     spec, _ = em_models.build(tmp_path, "poisson", "geometric")
     passed = []

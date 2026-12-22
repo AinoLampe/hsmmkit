@@ -562,7 +562,9 @@ class Project:
         log = get_logger("hsmmkit.fit")
         if "pseudo_residuals" in wanted:
             try:
-                res = pseudo_residuals(fit, data, engine_for(self.config, fit.spec.engine))
+                res = pseudo_residuals(
+                    fit, data, engine_for(self.config, fit.spec.engine), seed=self.config.project.seed
+                )
                 out["pseudo_residuals"] = {
                     "kind": res.kind,
                     "table": _nan_to_none(res.table.to_dict(orient="records")),
@@ -586,7 +588,14 @@ class Project:
             if isinstance(data, SequenceBatch):  # the batch fit already reports per sequence
                 diagnostics = dict(fit.diagnostics)
             else:
-                diagnostics = diagnose(fit, spec, space, engine_for(self.config, spec.engine), data)
+                diagnostics = diagnose(
+                    fit,
+                    spec,
+                    space,
+                    engine_for(self.config, spec.engine),
+                    data,
+                    seed=self.config.project.seed,
+                )
         except HsmmkitError as exc:  # the fit itself succeeded: report without diagnostics
             get_logger("hsmmkit.fit").warning("diagnostics_unavailable", error=str(exc))
             diagnostics = {}
@@ -879,7 +888,12 @@ class Project:
             space = build_explicit(spec) if spec.engine == "explicit" else build_expanded(spec)
             try:
                 diagnostics = diagnose(
-                    last["fit"], spec, space, engine_for(config, spec.engine), last["train"]
+                    last["fit"],
+                    spec,
+                    space,
+                    engine_for(config, spec.engine),
+                    last["train"],
+                    seed=config.project.seed,
                 )
             except HsmmkitError as exc:  # the backtest itself succeeded: report without diagnostics
                 get_logger("hsmmkit.backtest").warning("diagnostics_unavailable", error=str(exc))

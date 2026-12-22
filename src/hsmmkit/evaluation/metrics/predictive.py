@@ -87,6 +87,64 @@ def pit_values(
     return out
 
 
+DISCRETE_SUPPORTS = ("count", "binary", "categorical")
+"""Supports whose PIT is randomized (`u = F(y - 1) + V (F(y) - F(y - 1))`, ST-77)."""
+
+
+def series_supports(emission: object, n_series: int) -> tuple[str, ...]:
+    """Support of each observation column (`series_support` of a block product, else the family's)."""
+    per_column = getattr(emission, "series_support", None)
+    if per_column is not None:
+        return tuple(per_column)
+    return (str(getattr(emission, "support", "real")),) * n_series
+
+
+def predictive_cdf_bounds(
+    predictive_regime_probs_: Array, spec: ModelSpec, theta: Params, data: PreparedDataset
+) -> tuple[Array, Array]:
+    """`(F_t(y_t - 1), F_t(y_t))`, each `(T, M)`, of the one-step predictive (`F_t(-1) = 0`).
+
+    For a discrete column the two bound the randomized PIT; `y` is sanitized at masked rows like `pit_values`.
+    """
+    t_len = data.observations.shape[0]
+    z_e = _block(data.cov_emission, t_len)
+    y = jnp.where(data.mask, data.observations, 0.0)
+    cdf = spec.emission.cdf
+    upper = cdf(y, data.dt, theta, z_e)  # (T, N, M)
+    lower_raw = cdf(jnp.maximum(y - 1.0, 0.0), data.dt, theta, z_e)
+    lower = jnp.where((y <= 0.0)[:, None, :], 0.0, lower_raw)
+    f_up = jnp.sum(predictive_regime_probs_[:, :, None] * upper, axis=1)
+    f_lo = jnp.sum(predictive_regime_probs_[:, :, None] * lower, axis=1)
+    return f_lo, f_up
+
+
+def randomized_pit_values(
+    predictive_regime_probs_: Array,
+    spec: ModelSpec,
+    theta: Params,
+    data: PreparedDataset,
+    seed: int,
+    series: int = 0,
+) -> Array:
+    """`(T,)` PIT of one series, randomized for a discrete support (ST-77), `pit_values` otherwise.
+
+    `u_t = F_t(y_t - 1) + V_t (F_t(y_t) - F_t(y_t - 1))` with `V` the first draw of
+    `key_for(seed, PURPOSE_PSEUDO_RESID, 0)` over `(T, M)`, so it equals `selection.pseudo_residuals(...,
+    seed=seed).u[:, series]`. Exactly `U(0, 1)` at the true parameters; the plain `F_t(y_t)` of a discrete
+    support is not uniform and a KS test on it rejects a correct model.
+    """
+    from hsmmkit.utils.rng import PURPOSE_PSEUDO_RESID, key_for
+
+    t_len, m_series = data.observations.shape
+    if series_supports(spec.emission, m_series)[series] not in DISCRETE_SUPPORTS:
+        return pit_values(predictive_regime_probs_, spec, theta, data, series)
+    f_lo, f_up = predictive_cdf_bounds(predictive_regime_probs_, spec, theta, data)
+    v = jax.random.uniform(key_for(seed, PURPOSE_PSEUDO_RESID, 0), (t_len, m_series))
+    u = jnp.clip(f_lo + v * (f_up - f_lo), 0.0, 1.0)[:, series]
+    out: Array = jnp.where(jnp.all(data.mask[:, series : series + 1], axis=-1), u, jnp.nan)
+    return out
+
+
 def pit_histogram(pit: Array | np.ndarray, n_bins: int = 10) -> tuple[np.ndarray, float, float]:
     """`(hist (n_bins,), ks_statistic, ks_p_value)`: PIT histogram and a KS test against `Uniform(0, 1)`.
 

@@ -90,12 +90,12 @@ print("expected remaining days (first five):", np.round(expected[:5], 1).tolist(
 # %% [markdown]
 # ## 3. Pseudo-residuals
 #
-# For counts the residuals are *mid-distribution* randomized-free pseudo-residuals: the lattice of a Poisson
-# distribution makes a Shapiro-Wilk test over-reject at small rates, so the QQ data are inspected rather than
-# a p-value thresholded.
+# For counts the residuals are *randomized* PIT pseudo-residuals (seeded): under a correct model they are exactly
+# standard normal, so the Shapiro-Wilk and Ljung-Box tests keep their nominal size. The mid-distribution values
+# (`res.extra["pseudo_residual_mid"]`) are for plots only.
 
 # %%
-res = pseudo_residuals(fit, batch.sequences[0])
+res = pseudo_residuals(fit, batch.sequences[0], seed=7)
 print(
     "kind:",
     res.kind,
@@ -131,7 +131,7 @@ assert 25.0 < sojourn_days[0] < 80.0
 assert len(expected) >= 5
 assert np.all(np.isfinite(expected)), expected
 assert 0.0 < np.mean(expected) < 120.0
-assert res.kind == "mid-distribution"
+assert res.kind == "randomized"
 assert np.isfinite(res.residuals[np.isfinite(res.residuals)]).all()
 assert np.all(np.isfinite(se_rate)) and np.all(se_rate > 0)
 print(f"tutorial finished in {time.time() - started:.0f} s")
