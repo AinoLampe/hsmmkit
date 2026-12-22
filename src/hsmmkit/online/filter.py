@@ -621,6 +621,7 @@ class ExpandedOnlineFilter:
         covariate_forecaster: CovariateForecaster | None = None,
         seed: int = 0,
         quantiles: Sequence[float] = (0.1, 0.5, 0.9),
+        next_covariates: ArrayLike | None = None,
     ) -> ForecastResult:
         """Monte-Carlo forecast from the live state: `softmax(state.log_alpha)` is the origin distribution.
 
@@ -636,6 +637,9 @@ class ExpandedOnlineFilter:
             covariate_forecaster: needed for `horizon > 1` with covariates.
             seed: RNG seed.
             quantiles: cumulative-return quantile levels.
+            next_covariates: the `(K,)` standardized covariate row of the first forecast step, known at the
+                origin (ST-71; `MonteCarloForecaster.forecast`). Without it the last row of `data` stands in,
+                with a `UserWarning` (one step stale).
         """
         from hsmmkit.config.schema import ForecastSection
         from hsmmkit.inference.forecast import MonteCarloForecaster
@@ -649,7 +653,9 @@ class ExpandedOnlineFilter:
         )
         zeros = jnp.zeros((1, self.space.n_expanded))
         origin = Posterior(state.log_alpha[None, :], zeros, zeros, state.log_norm, self.space.index)
-        return mc.forecast(self.fit_of(state), data, horizon, n_sim, seed, posterior=origin)
+        return mc.forecast(
+            self.fit_of(state), data, horizon, n_sim, seed, posterior=origin, next_covariates=next_covariates
+        )
 
     def update_from_time(
         self,

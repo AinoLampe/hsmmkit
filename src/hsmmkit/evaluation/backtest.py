@@ -29,7 +29,7 @@ from hsmmkit.evaluation.metrics.predictive import one_step_mixture_weights, pit_
 from hsmmkit.evaluation.metrics.registry import resolve
 from hsmmkit.evaluation.padding import pad_dataset
 from hsmmkit.evaluation.results import BacktestResult
-from hsmmkit.inference.covariate_forecasters import make_forecaster
+from hsmmkit.inference.covariate_forecasters import make_forecaster, unified_covariates
 from hsmmkit.inference.decode import decode
 from hsmmkit.inference.forecast import MonteCarloForecaster
 from hsmmkit.model.build import build_model_spec, required_own_lags, required_series_support
@@ -505,13 +505,30 @@ def _forecast_fold(
     log_alpha, loglik = engine.forward(fitted.params, fitted.spec, space, canonical_data(padded))
     obs_np = np.asarray(data.observations)
     mask_np = np.asarray(data.mask)
+    n_rows = int(obs_np.shape[0])
+    # Covariate row `o + 1` is the lagged value usable at step `o + 1`, known at the end of origin `o`
+    # (CLAUDE.md §3.7): the first forecast step uses it, as the likelihood does (ST-71).
+    unified = unified_covariates(data) if data.prep_stats.cov_names else None
     rows: list[OriginRow] = []
     taken: dict[str, list[dict[str, Any]]] = {h.name: [] for h in hooks}
     for o in origins:
         post = _filter_posterior(log_alpha[: o + 1], loglik, space, engine_tag)
         data_o = data.window(0, o + 1)
+        # The fold schedule keeps `o + max_h < T`, so row `o + 1` exists; a stale stand-in would be silent.
+        if o + 1 >= n_rows:
+            raise DataError(
+                f"backtest origin {o} has no covariate row after it (T = {n_rows})",
+                path="evaluation.backtest",
+            )
+        nxt = o + 1
         forecast = mc.forecast(
-            fitted, data_o, max_h, n_sim, derive_seed(seed, PURPOSE_BACKTEST_FORECAST, fold_index, o), post
+            fitted,
+            data_o,
+            max_h,
+            n_sim,
+            derive_seed(seed, PURPOSE_BACKTEST_FORECAST, fold_index, o),
+            post,
+            next_covariates=None if unified is None else unified[nxt],
         )
         for hook in hooks:
             values = hook.on_origin(fold_index, o, post, forecast, data)
@@ -525,15 +542,15 @@ def _forecast_fold(
         if wants_mixture:
             dt_next = _next_dt(data_o, clock_options)
             base["dt_next"] = dt_next
-            base["z_emission_next"] = _row(data.cov_emission, o)
+            base["z_emission_next"] = _row(data.cov_emission, nxt)
             if engine_tag == "expanded":
                 base["mixture_weights"] = one_step_mixture_weights(
                     log_alpha[o],
                     fitted.params,
                     space,
                     dt_next,
-                    _row(data.cov_transition, o),
-                    _row(data.cov_duration, o),
+                    _row(data.cov_transition, nxt),
+                    _row(data.cov_duration, nxt),
                 )
         for h in horizons:
             if not bool(mask_np[o + 1 : o + 1 + h].all()):

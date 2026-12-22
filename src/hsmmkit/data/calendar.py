@@ -182,7 +182,7 @@ def _visible_at(grid_times: np.ndarray, pub_times: np.ndarray) -> np.ndarray:
 
 
 def _align_by_row(
-    grid: Grid, series: CovariateSeries, raw_values: np.ndarray, lag: int, max_staleness: int
+    grid: Grid, series: CovariateSeries, raw_values: np.ndarray, lag: int, max_staleness: int, n_extra: int
 ) -> tuple[np.ndarray, np.ndarray]:
     """Row-index alignment for time-less grids: print `j` is dated at grid row `j`.
 
@@ -204,7 +204,7 @@ def _align_by_row(
     pick = np.maximum(last_pub, 0)
     asof_values = np.where(has_pub, raw_values[pick], np.nan)
     asof_stale = np.where(has_pub, j - last_pub, _NEVER)
-    source = np.arange(grid.n_steps) + 1 - lag
+    source = np.arange(grid.n_steps + n_extra) + 1 - lag
     in_range = source >= 0
     safe = np.maximum(source, 0)
     values = np.where(in_range, asof_values[safe], np.nan)
@@ -220,6 +220,7 @@ def align_covariate(
     max_staleness: int,
     *,
     index: int = 0,
+    n_extra: int = 0,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Align one covariate onto the grid: as-of backward, shift by `lag`, stale-limit.
 
@@ -233,9 +234,12 @@ def align_covariate(
         lag: grid steps of lag, `≥ 1` (`lag = 1`: the value known at the end of the previous step).
         max_staleness: grid steps a print may be carried forward after it became visible.
         index: position in `data.covariates`, used in error paths.
+        n_extra: `0` or `1`. `1` appends row `T`, the row of the first step *after* the grid (ST-71): it
+            takes grid time `τ_{T+1-lag}`, which `lag >= 1` keeps at or before the last grid time `τ_T`,
+            so it is known at the end of the last observation (no look-ahead).
 
     Returns:
-        `values (T,)` float64 and `staleness (T,)` int64 (see `AlignedCovariates`).
+        `values (T + n_extra,)` float64 and `staleness (T + n_extra,)` int64 (see `AlignedCovariates`).
 
     Raises:
         ConfigError: `lag < 1` (`data.covariates[i].lag`) or `max_staleness < 0`.
@@ -250,6 +254,8 @@ def align_covariate(
             f"covariate {series.name!r}: max_staleness must be >= 0, got {max_staleness}",
             path=f"data.covariates[{index}].max_staleness",
         )
+    if n_extra not in (0, 1):
+        raise ValueError(f"n_extra must be 0 or 1, got {n_extra}")
 
     raw_values = np.asarray(series.values, dtype=np.float64)
     grid_by_row = np.issubdtype(np.asarray(grid.times).dtype, np.integer)
@@ -262,7 +268,7 @@ def align_covariate(
             f"covariate {series.name!r} has timestamps but the grid is a step index", path="data.covariates"
         )
     if series.times is None or grid_by_row:
-        return _align_by_row(grid, series, raw_values, lag, max_staleness)
+        return _align_by_row(grid, series, raw_values, lag, max_staleness, n_extra)
     if np.issubdtype(np.asarray(series.times).dtype, np.integer):
         raise DataError(
             f"covariate {series.name!r} has a step index but the grid has timestamps", path="data.covariates"
@@ -284,7 +290,7 @@ def align_covariate(
     )
 
     # Row t takes grid time j = t + 1 - lag.
-    source = np.arange(grid.n_steps) + 1 - lag
+    source = np.arange(grid.n_steps + n_extra) + 1 - lag
     in_range = source >= 0
     safe = np.maximum(source, 0)
     values = np.where(in_range, asof_values[safe], np.nan)

@@ -30,6 +30,11 @@ table = Project.compare(["a.yaml", "b.yaml"], allow_mixed=False)
 | `simulate` | `simulate(...)` | `simulation.parquet`, `simulation_segments.json` |
 | `backtest` | `backtest()` | metrics, folds, strategy, `backtest.json`, `report.md` |
 | `compare` | `Project.compare([...])` | `compare.parquet`, `compare.md` |
+
+`load_data(write=True)` (run by `fit`, and by the other commands when `prepared.parquet` is missing) writes
+`prepared.parquet`, `prep_stats.json`, `provenance.json` and `next_covariates.json`: the standardized
+covariate row of the first step after the data, known at its end, which `forecast` uses for the first
+forecast step (ST-71).
 | `selftest` | `Project.selftest()` | nothing |
 
 Where the CLI and `Project` both run, the artifacts are equal: parquet frames exactly, and forecasts
