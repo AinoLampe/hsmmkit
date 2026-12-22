@@ -2,9 +2,11 @@
 
 Concept refs: Part II §14.9 (a), §15.5 (`bayes`), §19 #15. The states are marginalized by the forward
 algorithm, so the target is
-`log_joint(u) = sum_b loglik_b(theta(u)) + log p(theta(u)) + log|d theta / d u|`, the negated MAP
-objective of `estimation.objective` (`use_priors` is required). NumPyro's NUTS samples `u`
-(`potential_fn(u) = -log_joint(u)`); every chain starts from the MAP optimum plus Gaussian jitter. Draws are
+`log_joint(u) = sum_b loglik_b(theta(u)) + log p(theta(u)) + log|d theta / d u|`, the negated objective of
+`estimation.objective` with `use_priors` (required) and `log_det_jacobian=True`: unlike the MAP objective it
+contains the change-of-variables term, because the sampler draws `u`, not `theta` (ST-66, ADR-0028).
+NumPyro's NUTS samples `u` (`potential_fn(u) = -log_joint(u)`); every chain starts from the MAP optimum plus
+Gaussian jitter. Draws are
 mapped back to the constrained `theta` and returned as ArviZ posterior draws (`FitResult.posterior_samples`).
 
 Free parameters without a prior make the posterior improper: with `estimation.mcmc.default_priors: true` the
@@ -51,6 +53,8 @@ from hsmmkit.utils.rng import PURPOSE_MCMC, key_for
 from hsmmkit.utils.typing import Array
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from hsmmkit.config.schema import EstimationSection
     from hsmmkit.data.batch import PaddedBatch
     from hsmmkit.model.params import Params
@@ -125,6 +129,26 @@ def _versions() -> dict[str, str]:
     return {"numpyro": numpyro.__version__, "arviz": str(az.__version__), "jax": jax.__version__}
 
 
+def _potential_fn(
+    spec: ModelSpec, space: StateSpace, engine: BatchedEngine, manager: ParamManager, pb: PaddedBatch
+) -> Callable[[Array], Array]:
+    """NUTS potential: the negative log-density of `u` (ST-66: MAP objective plus `-log|det dθ/du|`)."""
+
+    def potential(u: Array) -> Array:
+        return _objective(
+            u,
+            space,
+            pb,
+            spec,
+            engine,  # type: ignore[arg-type]
+            manager,
+            use_priors=True,
+            log_det_jacobian=True,
+        )
+
+    return potential
+
+
 class MCMCEstimator:
     """Registered estimator `"mcmc"`: NUTS (NumPyro) on `log_joint(u)` with ArviZ output."""
 
@@ -181,7 +205,7 @@ class MCMCEstimator:
         )
         engine = BatchedEngine(base)
         pb = batch.padded()
-        objective = make_objective(spec, space, engine, manager, pb, use_priors=True)
+        objective = make_objective(spec, space, engine, manager, pb, use_priors=True, log_det_jacobian=True)
 
         # --- starting point: the MAP optimum (the MAP restarts of the configuration) -----------------
         map_cfg = cfg.model_copy(update={"method": "map"})
@@ -313,9 +337,7 @@ class MCMCEstimator:
         """NumPyro NUTS: constrained draws `(chain, draw, *shape)` and the sampler statistics."""
         infer = optional_import("numpyro.infer", extra="bayes")
 
-        def potential(u: Array) -> Array:
-            return _objective(u, space, pb, spec, engine, manager, True)  # type: ignore[arg-type]
-
+        potential = _potential_fn(spec, space, engine, manager, pb)
         n = int(u_map.shape[0])
         chains = m_cfg.chains
         keys = [key_for(seed, PURPOSE_MCMC, c) for c in range(chains)]

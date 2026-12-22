@@ -44,7 +44,7 @@ the log-likelihood stays monotone. `FitResult.diagnostics["em"]` names `closed-f
 **Tempering.** `estimation.em.tempering: {enabled, beta0, steps}` runs the first `steps` E-steps on `beta * ell`,
 `beta_k = beta0^(1 - k/steps)` (deterministic annealing), then `beta = 1`; monotonicity is checked from `beta = 1` on.
 `estimation.em.warm_start_from: map` runs EM from the best MAP start instead of the configured restarts (parity suite).
-With `use_priors`, ECM blocks maximize `Q + log p + log|J|` in unconstrained space while closed-form blocks use the
+With `use_priors`, ECM blocks maximize `Q + log p` (no `log|J|`, ADR-0028) over the unconstrained coordinates while closed-form blocks use the
 Dirichlet pseudo-counts on the jump rows only (emission priors are ignored there); `bounded` closed-form results are
 clipped, which is exact for separable `Q` only. The inner optimizer is `jax.scipy.optimize` BFGS (not L-BFGS). Parity of EM with MAP:
 `docs/generated/estimator_parity.md`.
@@ -70,7 +70,7 @@ minorizer `p_d = (c_d + p0_d sum_{d' <= d} w_{d'} / S0(d')) / (nu + lambda d)`, 
 the first-segment law to the stationary occupancy of the jump matrix, which the M-steps do not model (the log-likelihood is then not monotone). Geometric durations ignore the truncation at `d_max` (warning above 1e-6
 mass beyond it); absorbing regimes keep their pmf row. All other duration families (gamma, Weibull, lognormal, Poisson, negative binomial) and every member of a
 per-state mix are updated by weighted maximum likelihood: the expected objective `Q_member` (complete, censored
-and residual first segments on the member's rows of the counts, `+ log p + log|J|` under priors) is minimized over
+and residual first segments on the member's rows of the counts, `+ log p` under priors) is minimized over
 the member's unconstrained coordinates by `estimation.newton.newton_minimize` (modified Newton steps with
 `max(|lambda|, 1e-6)` eigenvalues, step halving, at most 30 iterations; central differences of the gradient where
 the objective has no second derivative, as the incomplete gamma; BFGS fallback when Newton stalls). With entry-time

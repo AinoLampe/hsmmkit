@@ -213,11 +213,11 @@ def _neg_member(
     use_priors: bool,
     u: Array,
 ) -> Array:
-    """`-(Q + log p + log|J|)` of one duration member at the free coordinates `u`."""
+    """`-(Q + log p)` of one duration member at the free coordinates `u` (no `log|J|`, ST-66)."""
     cand = {**th, **manager.unflatten(u)}
     value = _q_member(family, cand, stats, rows, keep_rows, pb, entry)
     if use_priors:
-        value = value + manager.log_prior(cand) + manager.log_det_jac(u)
+        value = value + manager.log_prior(cand)
     return -value
 
 

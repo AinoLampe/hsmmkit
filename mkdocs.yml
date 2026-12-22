@@ -170,3 +170,4 @@ nav:
       - "0025 Deprecation policy": adr/0025-deprecation-policy.md
       - "0026 Online EM": adr/0026-online-em.md
       - "0027 HDP-HSMM spike": adr/0027-hdp-hsmm.md
+      - "0028 MAP objective without Jacobian": adr/0028-map-objective-without-jacobian.md
