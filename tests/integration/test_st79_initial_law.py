@@ -9,6 +9,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -190,3 +191,28 @@ def test_st79_old_bundle_loads_with_the_uniform_law(tmp_path: Path) -> None:
     np.testing.assert_array_equal(np.asarray(loaded.params["initial.logits"]), [0.5, 0.5])
     assert loaded.uparams.shape == res.uparams.shape
     assert float(loaded.uparams[-1]) == 0.0
+
+
+@pytest.mark.parametrize("method", ["forward", "forward_backward", "viterbi"])
+def test_st79_jitted_expanded_engine_rejects_an_unnormalized_law(tmp_path: Path, method: str) -> None:
+    """The guard fires at the public engine methods, not only in eager helpers."""
+    _, spec, theta = _build(tmp_path, "free")
+    bad = {**theta, "initial.logits": jnp.ones((2,))}
+    data = em_models.dataset("gaussian", 40, seed=1)
+    with pytest.raises(NumericalError, match="sums to"):
+        getattr(ExpandedHMMEngine(), method)(bad, spec, build_expanded(spec), data)
+
+
+@pytest.mark.parametrize("engine", ["expanded", "explicit"])
+def test_st79_underflowing_initial_law_has_finite_gradient(tmp_path: Path, engine: str) -> None:
+    """A softmax entry that underflows to 0 must not give a NaN gradient."""
+    _, spec, theta = _build(tmp_path, "free", engine)
+    space = build_expanded(spec) if engine == "expanded" else build_explicit(spec)
+    impl = ExpandedHMMEngine() if engine == "expanded" else ExplicitDurationEngine()
+    data = em_models.dataset("gaussian", 40, seed=1)
+
+    def loglik(u: Any) -> Any:  # noqa: ANN401
+        return impl.loglik({**theta, "initial.logits": jax.nn.softmax(u)}, spec, space, data)
+
+    grad = jax.grad(loglik)(jnp.array([0.0, -800.0]))
+    assert np.all(np.isfinite(np.asarray(grad)))

@@ -21,7 +21,7 @@ import jax.numpy as jnp
 
 from hsmmkit.engine.base import Posterior
 from hsmmkit.engine.constraints import apply_transition_mask, boundary_code, check_feasible, label_log_mask
-from hsmmkit.statespace.builders import initial_log_rho
+from hsmmkit.statespace.builders import check_initial_law, initial_log_rho
 from hsmmkit.utils.errors import NumericalError
 from hsmmkit.utils.typing import Array
 
@@ -238,6 +238,12 @@ def _forward_backward_core(
     return log_alpha, log_beta, smoothed, loglik
 
 
+def _check_theta(theta: Params, spec: ModelSpec) -> None:
+    """The `free` initial law must be normalized; checked here because the recursions below are jitted."""
+    if spec.initial == "free":
+        check_initial_law(theta["initial.logits"])
+
+
 def _check_finite(loglik: Array) -> None:
     """Raise `NumericalError` on a non-finite loglik; skipped under tracing (grad/jit callers)."""
     if isinstance(loglik, jax.core.Tracer):
@@ -278,6 +284,7 @@ class ExpandedHMMEngine:
             NumericalError: if `loglik` is not finite (checked outside jit, only when called with
                 concrete arrays).
         """
+        _check_theta(theta, spec)
         log_alpha, loglik = _forward_core(theta, spec, space, data)
         check_feasible(loglik, data, log_alpha)
         _check_finite(loglik)
@@ -296,6 +303,7 @@ class ExpandedHMMEngine:
             NumericalError: on a non-finite loglik/posterior (checked outside jit, only when called
                 with concrete arrays).
         """
+        _check_theta(theta, spec)
         log_alpha, log_beta, smoothed, loglik = self._smooth(theta, spec, space, data)
         check_feasible(loglik, data, log_alpha)
         _check_posterior(log_alpha, log_beta, smoothed, loglik)
@@ -307,6 +315,7 @@ class ExpandedHMMEngine:
         """The most likely expanded-state path `(T,)` (int); see `engine.viterbi.viterbi_path`."""
         from hsmmkit.engine.viterbi import viterbi_path
 
+        _check_theta(theta, spec)
         return viterbi_path(theta, spec, space, data)
 
     def _smooth(
