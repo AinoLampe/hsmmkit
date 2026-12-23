@@ -7,6 +7,8 @@ from `mean_sojourn_years`, CLAUDE.md §3.1); `supports_explicit`/`init_from_mean
 
 from __future__ import annotations
 
+import warnings
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Literal, Protocol
 
 import jax
@@ -63,6 +65,31 @@ class DurationFamily(Protocol):
 
 
 # --- shared numerics: advance probability, independent of phase count r ------------------------
+
+
+MAX_INIT_ADVANCE_PROB = 1.0 - 1e-6
+
+
+def init_phase_rate(mean_steps: Array, n_phases: Array | float, nominal_dt: float) -> Array:
+    """Rate whose per-step advance probability gives the discrete mean sojourn `mean_steps` (ST-80).
+
+    `r` phases, each left with probability `a = 1 - exp(-rate dt)` per step, last `r / a` steps on average,
+    so `a = r / mean_steps` and `rate = -log(1 - a) / dt`. A mean of `r` steps or less cannot be reached
+    (every phase lasts at least one step): `a` is clamped to `MAX_INIT_ADVANCE_PROB`.
+    """
+    a = jnp.minimum(n_phases / jnp.asarray(mean_steps, dtype=jnp.float64), MAX_INIT_ADVANCE_PROB)
+    return -jnp.log1p(-a) / nominal_dt
+
+
+def reachable_mean_steps(mean_steps: np.ndarray, n_phases: np.ndarray | float) -> np.ndarray:
+    """Replace means of `r` steps or less (unreachable with `r` phases) by `r + 0.5`.
+
+    Used where a clamped start would hurt: the rate clamped by `init_phase_rate` is nearly flat in the
+    optimizer's coordinate, which data-driven initial values and prior centers must avoid.
+    """
+    mean = np.asarray(mean_steps, dtype=np.float64)
+    r = np.broadcast_to(np.asarray(n_phases, dtype=np.float64), mean.shape)
+    return np.where(mean <= r, r + 0.5, mean)
 
 
 def residual_log_pmf(log_pmf: Array) -> Array:
@@ -179,6 +206,7 @@ def rate_spec_from_cfg(
     n_states: int,
     nominal_dt: float,
     init_from_mean_sojourn: object,
+    min_mean_steps: Sequence[int] | int = 1,
 ) -> ParamSpec:
     """`duration.rate` spec from `ParamCfg`, handling `init_mean_sojourn_steps` via `init_from_mean_sojourn`.
 
@@ -187,12 +215,30 @@ def rate_spec_from_cfg(
     `days_to_steps`"); callers must pre-convert it to `init_mean_sojourn_steps` before this ticket's
     scope. `init_from_mean_sojourn` is `DurationFamily.init_from_mean_sojourn` (typed as `object`
     here to avoid a `Callable[[Array, float], Params]` import cycle with the concrete families).
+    `min_mean_steps` is the number of phases per state: a requested mean that does not exceed it cannot be
+    reached and is reported with a `UserWarning` naming the config path (the start is the nearest feasible
+    one; a warning, not an error, because it only concerns the initial value).
     """
     if rate_cfg.init_mean_sojourn_steps is not None:
         mean_steps = broadcast_per_state(rate_cfg.init_mean_sojourn_steps, n_states)
         assert mean_steps is not None
+        floor = np.broadcast_to(np.asarray(min_mean_steps, dtype=np.float64), mean_steps.shape)
+        if np.any(mean_steps <= floor):
+            warnings.warn(
+                "model.duration.params.rate.init_mean_sojourn_steps (or _days): a mean sojourn of "
+                f"{mean_steps.tolist()} steps is not above the minimum of {floor.tolist()} steps (one per "
+                "phase); those states start at the shortest sojourn the model allows",
+                UserWarning,
+                stacklevel=2,
+            )
         theta0 = init_from_mean_sojourn(jnp.asarray(mean_steps), nominal_dt)  # type: ignore[operator]
         init = np.asarray(theta0["duration.rate"])
+        prior = None
+        if rate_cfg.prior is not None:  # a clamped state must not drag the shared prior center away
+            center = init_from_mean_sojourn(  # type: ignore[operator]
+                jnp.asarray(reachable_mean_steps(mean_steps, floor)), nominal_dt
+            )
+            prior = prior_from_cfg(rate_cfg.prior, np.asarray(center["duration.rate"]))
         return ParamSpec(
             name="duration.rate",
             shape=(n_states,),
@@ -201,7 +247,7 @@ def rate_spec_from_cfg(
             init=init,
             value=broadcast_per_state(rate_cfg.values, n_states),
             bounds=rate_cfg.bounds,
-            prior=prior_from_cfg(rate_cfg.prior, init) if rate_cfg.prior is not None else None,
+            prior=prior,
             tie_group=rate_cfg.tie,
             constraint=rate_cfg.constraint,
         )

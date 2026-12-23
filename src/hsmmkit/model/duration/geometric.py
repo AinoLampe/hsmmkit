@@ -16,6 +16,7 @@ from hsmmkit.model.duration.base import (
     advance_prob_entry,
     coef_spec,
     cov_idx_from_names,
+    init_phase_rate,
     rate_spec_from_cfg,
 )
 from hsmmkit.model.params.spec import ParamSpec
@@ -102,5 +103,5 @@ class GeometricDuration:
         return {"duration.rate": -jnp.log1p(-a) / nominal_dt}
 
     def init_from_mean_sojourn(self, mean_steps: Array, nominal_dt: float) -> Params:
-        """`rate_i = 1 / (mean_steps_i * nominal_dt)`."""
-        return {"duration.rate": 1.0 / (mean_steps * nominal_dt)}
+        """`rate_i = -log(1 - 1 / mean_steps_i) / nominal_dt`: the discrete mean is `mean_steps_i`."""
+        return {"duration.rate": init_phase_rate(mean_steps, 1.0, nominal_dt)}

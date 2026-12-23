@@ -16,6 +16,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from hsmmkit.model.duration.base import reachable_mean_steps
+from hsmmkit.model.duration.geometric import GeometricDuration
+from hsmmkit.model.duration.negbin import NegBinDuration
 from hsmmkit.model.params.manager import ParamManager
 from hsmmkit.model.transition import build_memory_layout
 from hsmmkit.plugins import register
@@ -40,6 +43,14 @@ def _baseline_theta(spec: ModelSpec) -> Params:
     """`theta0` for `spec`: the config's own `init`/`value` defaults, in constrained space."""
     manager = ParamManager(spec.param_specs)
     return dict(manager.unflatten(manager.init_u()))
+
+
+def _reachable(spec: ModelSpec, mean_steps: Array | np.ndarray) -> Array:
+    """Data-driven means that a phase-type family cannot reach are raised just above its minimum (ST-80)."""
+    if not isinstance(spec.duration, GeometricDuration | NegBinDuration):
+        return jnp.asarray(mean_steps)
+    r = np.asarray(getattr(spec.duration, "r", 1))
+    return jnp.asarray(reachable_mean_steps(np.asarray(mean_steps), r))
 
 
 def _duration_primary_names(spec: ModelSpec) -> tuple[str, ...]:
@@ -306,6 +317,7 @@ def rolling_kmeans(
 
     if _duration_primary_names(spec):
         mean_steps = jnp.asarray(_mean_run_length_steps(labels, n, breaks))
+        mean_steps = _reachable(spec, mean_steps)
         theta.update(spec.duration.init_from_mean_sojourn(mean_steps, data.nominal_dt))
 
     pi_rows = _empirical_pi_rows(labels, spec, breaks)
@@ -401,7 +413,9 @@ def random(data: PreparedDataset, spec: ModelSpec, key: Array) -> Params:
     if _duration_primary_names(spec):
         log_m = jax.random.uniform(next(keys), (n,), minval=jnp.log(5.0), maxval=jnp.log(250.0))
         mean_steps = jnp.exp(log_m)
-        for name, value in spec.duration.init_from_mean_sojourn(mean_steps, data.nominal_dt).items():
+        for name, value in spec.duration.init_from_mean_sojourn(
+            _reachable(spec, mean_steps), data.nominal_dt
+        ).items():
             theta[name] = value
 
     for ps in spec.param_specs:
@@ -557,7 +571,7 @@ def labels_init(
                 if 0 < i < len(block) - 1:
                     interior[reg].append(e0 - s0)
         mean_steps = np.array([np.mean(r) if r else longest[j] for j, r in enumerate(interior)])
-        theta.update(spec.duration.init_from_mean_sojourn(jnp.asarray(mean_steps), dt))
+        theta.update(spec.duration.init_from_mean_sojourn(_reachable(spec, mean_steps), dt))
 
     if not present.all():
         missing = np.flatnonzero(~present).tolist()

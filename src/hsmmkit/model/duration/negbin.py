@@ -15,6 +15,7 @@ from hsmmkit.model.duration.base import (
     advance_prob_entry,
     coef_spec,
     cov_idx_from_names,
+    init_phase_rate,
     rate_spec_from_cfg,
 )
 from hsmmkit.model.params.spec import ParamSpec
@@ -63,7 +64,8 @@ class NegBinDuration:
             raise ConfigError(f"negbin requires r: list[int] of length {n_states}", path="model.duration.r")
         cov_idx = cov_idx_from_names(cfg.covariates, cov_names, "model.duration.covariates")
         family = cls(r=tuple(cfg.r), cov_idx=cov_idx)
-        specs = [rate_spec_from_cfg(cfg.params["rate"], n_states, nominal_dt, family.init_from_mean_sojourn)]
+        init = family.init_from_mean_sojourn
+        specs = [rate_spec_from_cfg(cfg.params["rate"], n_states, nominal_dt, init, family.r)]
         if cov_idx:
             specs.append(coef_spec("duration.c", n_states, len(cov_idx)))
         return family, tuple(specs)
@@ -110,6 +112,6 @@ class NegBinDuration:
         return {"duration.rate": -jnp.log1p(-a) / nominal_dt}
 
     def init_from_mean_sojourn(self, mean_steps: Array, nominal_dt: float) -> Params:
-        """`rate_i = r_i / (mean_steps_i * nominal_dt)`."""
+        """`rate_i = -log(1 - r_i / mean_steps_i) / nominal_dt`: the discrete mean is `mean_steps_i`."""
         r = jnp.asarray(self.r, dtype=jnp.float64)
-        return {"duration.rate": r / (mean_steps * nominal_dt)}
+        return {"duration.rate": init_phase_rate(mean_steps, r, nominal_dt)}

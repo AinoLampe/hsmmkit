@@ -62,6 +62,8 @@ def forecast(horizon: int = 20) -> ForecastResult:
 def fit_like(tmp_path: Path, duration: str = "negbin", estimator: str = "em") -> SimpleNamespace:
     """A `FitResult` stand-in with the real spec and starting parameters of a 2-regime model."""
     spec, theta = em_models.build(tmp_path, "gaussian", duration)
+    if duration == "negbin":  # fixed rates, so the image baselines do not depend on the init rule (ST-80)
+        theta = {**theta, "duration.rate": np.array([2 / 15, 3 / 30])}
     restarts = pd.DataFrame({"restart": range(5), "objective": [10.0, 9.5, 9.7, 11.0, 9.5]})
     return SimpleNamespace(
         spec=spec,

@@ -31,9 +31,11 @@ $$
 `calendar` clock (or an application's year-based clock), per step under `steps` (`\Delta_t \equiv 1`) — no code branches on the clock
 name (CLAUDE.md §3.2). `mean_sojourn(theta, nominal_dt)` reports `E[d] \cdot \text{nominal\_dt}` (renamed
 from `mean_sojourn_years`, Part II §15.7/CLAUDE.md §3.1), and `init_from_mean_sojourn(mean_steps,
-nominal_dt)` sets the rate `\lambda_i = r_i / (m_i \cdot \text{nominal\_dt})` (`r_i = 1` for
-geometric). This is not an exact inverse: the continuous phase mean is `m_i` steps, but each phase advances
-with probability `1 - e^{-\lambda_i \Delta}` per step, so `mean_sojourn` is about `m_i + r_i/2` steps. `init_mean_sojourn_days` needs a clock-aware days-to-steps conversion that only
+nominal_dt)` inverts the discrete mean: `r_i` phases, each left with probability
+`a_i = 1 - e^{-\lambda_i \Delta}` per step, last `r_i / a_i` steps on average, so `a_i = r_i / m_i` and
+`\lambda_i = -\log(1 - r_i / m_i) / \text{nominal\_dt}` (`r_i = 1` for geometric; ST-80). A mean `m_i \le r_i`
+is not reachable (every phase lasts at least one step): `a_i` is clamped to `1 - 10^{-6}`, and a configured
+`init_mean_sojourn_steps` of that size gives a `UserWarning`. `init_mean_sojourn_days` needs a clock-aware days-to-steps conversion that only
 `model/build.py` has (CLAUDE.md §3.3); `DurationFamily.from_config` accepts `init_mean_sojourn_steps`
 directly and rejects `init_mean_sojourn_days` with a `ConfigError` pointing at that boundary.
 
