@@ -136,6 +136,8 @@ class _Frame:
     nominal_dt: float
     clock: Clock
     n_categories: int | None = None
+    # (K,) raw row of the first step after the last prepared row (ST-71); NaN where it is not available.
+    next_covariates: np.ndarray | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -380,6 +382,22 @@ class Preparer:
         Returns:
             A validated `PreparedDataset`; covariate blocks are `None` for unused entry points.
         """
+        return self.transform_with_next(obs, covs)[0]
+
+    def transform_with_next(
+        self, obs: ObservationSet, covs: Sequence[CovariateSeries]
+    ) -> tuple[PreparedDataset, np.ndarray | None]:
+        """`transform` plus the standardized covariate row of the first step after the dataset (ST-71).
+
+        Covariate row `t` is the lagged value usable at step `t` (CLAUDE.md §3.7): with `lag >= 1` the row of
+        the step after the last observation only uses prints dated at or before the end of that observation,
+        so it is known at the forecast origin. A forecast uses it for its first step
+        (`MonteCarloForecaster.forecast(..., next_covariates=...)`) instead of the stale last row.
+
+        Returns:
+            `(dataset, next_row)`: `next_row` is `(K,)` float64 in `prep_stats.cov_names` order, or `None`
+            when there are no covariates or a covariate has no usable value for that step (`max_staleness`).
+        """
         if obs.sequence_ids is not None and np.unique(np.asarray(obs.sequence_ids)).shape[0] > 1:
             raise ConfigError(
                 "the observations hold several sequences: use transform_batch",
@@ -439,7 +457,11 @@ class Preparer:
             group=None,
         )
         dataset.validate()
-        return dataset
+        next_row: np.ndarray | None = None
+        if frame.next_covariates is not None and names:
+            candidate = (frame.next_covariates - stats.cov_mean) / stats.cov_std
+            next_row = candidate if bool(np.all(np.isfinite(candidate))) else None
+        return dataset, next_row
 
     def _supervision(self, obs: ObservationSet, frame: _Frame) -> tuple[Any, BoundaryConstraints | None]:
         """`(labels (T, N) bool or None, boundaries)` of the prepared rows (`data.labels`, E12-T06)."""
@@ -502,15 +524,18 @@ class Preparer:
         y, n_categories = self._apply_support(y, mask, obs.series_names)
 
         n_cov = len(cfg.covariates)
-        x = np.empty((grid.n_steps, n_cov), dtype=np.float64)
+        # One row more than the grid: row T belongs to the first step after it (ST-71, no look-ahead).
+        x_ext = np.empty((grid.n_steps + 1, n_cov), dtype=np.float64)
         staleness: dict[str, np.ndarray] = {}
         for i, (c, s) in enumerate(zip(cfg.covariates, covs, strict=True)):
             s = _canonical(s)
             values = apply_transforms(s.values, c.transform, path=f"data.covariates[{i}].transform")
-            x[:, i], staleness[c.name] = align_covariate(
-                grid, replace(s, values=values), c.lag, c.max_staleness, index=i
+            x_ext[:, i], stale = align_covariate(
+                grid, replace(s, values=values), c.lag, c.max_staleness, index=i, n_extra=1
             )
-        x[~np.isfinite(x)] = np.nan  # defensive: nothing non-finite may reach the dataset
+            staleness[c.name] = stale[:-1]
+        x_ext[~np.isfinite(x_ext)] = np.nan  # defensive: nothing non-finite may reach the dataset
+        x = x_ext[:-1]
         missing_rows = int(obs.values.shape[0] - (grid.times.shape[0] - (1 - removed)))
         # Recorded before the policies run, so a report can still show staleness if `error` raises.
         self.diagnostics = PrepDiagnostics(missing_rows, 0, {}, staleness)
@@ -533,6 +558,7 @@ class Preparer:
             nominal_dt=grid.nominal_dt,
             clock=grid.clock,
             n_categories=n_categories,
+            next_covariates=x_ext[rows[-1] + 1] if rows.size else None,
         )
 
     def _apply_support(

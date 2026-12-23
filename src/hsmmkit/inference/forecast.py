@@ -19,6 +19,7 @@ real `dt_future`.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping
 from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -27,14 +28,16 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from hsmmkit.inference.covariate_forecasters import ColumnMap, _unified_covariates
+from hsmmkit.inference.covariate_forecasters import ColumnMap, unified_covariates
 from hsmmkit.inference.results import ForecastResult
-from hsmmkit.inference.simulate import _simulate_one_path
+from hsmmkit.inference.simulate import _draw_jump, _simulate_one_path
 from hsmmkit.utils.clock import future_grid
 from hsmmkit.utils.errors import ConfigError, NumericalError
 from hsmmkit.utils.rng import FORECAST_COVARIATES, FORECAST_PATHS, PURPOSE_FORECAST, key_for
 
 if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
+
     from hsmmkit.config.schema import ForecastSection
     from hsmmkit.data.contracts import PreparedDataset
     from hsmmkit.engine.base import InferenceEngine, Posterior
@@ -237,10 +240,9 @@ def _explicit_path(
         j, e, d = carry
         z_pi_k, z_d_k, key_k = xs
         key_j, key_d = jax.random.split(key_k)
-        ended = e >= d
         pi = spec.transition.jump_probs_t(theta, z_pi_k, space.layout)[j]
-        log_pi = jnp.where(pi > 0, jnp.log(jnp.where(pi > 0, pi, 1.0)), -jnp.inf)
-        j_new = jax.random.categorical(key_j, log_pi).astype(jnp.int64)
+        j_new, can_leave = _draw_jump(key_j, pi)
+        ended = (e >= d) & can_leave  # an absorbing regime is never left (ST-68)
         d_new = (jax.random.categorical(key_d, pmf(z_d_k)[j_new]) + 1).astype(jnp.int64)
         j2 = jnp.where(ended, j_new, j)
         e2 = jnp.where(ended, jnp.int64(1), e + 1)
@@ -299,6 +301,8 @@ def forecast_paths_explicit(
 ) -> ForecastPaths:
     """`forecast_paths` for the explicit-duration engine: origin `(regime, elapsed)`, then duration draws.
 
+    Simulated and forecast paths never leave an absorbing regime (ST-68).
+
     `log_alpha_t` is the `(N * D_max,)` last row of the explicit engine's filtered `log_alpha` (state
     `j * D_max + e - 1`). `z_d_hist (T, K_d)` is the observed duration-covariate block: with entry-time
     duration covariates the origin segment's pmf uses the row at which that segment began
@@ -335,10 +339,12 @@ class MonteCarloForecaster:
     (`forecast_paths` / `forecast_paths_explicit`) and aggregates them: regime probabilities, per-step
     samples, cumulative-return quantiles and moments. Deterministic per `(fit, data, horizon, n_sim, seed)`.
 
-    Covariates. The row for the first forecast step is not part of `data` (the dataset ends at the last
-    observed step), so the last *observed* covariate row stands in for `last` -- the value `freeze`
-    repeats and the other forecasters start from. Multi-step forecasts with covariates need a
-    `forecaster`; a one-step forecast does not.
+    Covariates. Covariate row `t` is the lagged value usable at step `t` (CLAUDE.md §3.7), so the row of
+    the first forecast step is already known at the origin but is not part of `data` (the dataset ends at
+    the last observed step). Pass it as `next_covariates` (`Preparer.transform_with_next`, ST-71): it is
+    row 0 of every covariate path -- the value `freeze` repeats and the other forecasters start from.
+    Without it the last *observed* row stands in (one step stale) and a `UserWarning` says so.
+    Multi-step forecasts with covariates need a `forecaster`; a one-step forecast does not.
 
     Args:
         spec: model structure.
@@ -379,12 +385,33 @@ class MonteCarloForecaster:
         return log_alpha[-1]
 
     def _cov_paths(
-        self, data: PreparedDataset, horizon: int, n_sim: int, seed: int
+        self,
+        data: PreparedDataset,
+        horizon: int,
+        n_sim: int,
+        seed: int,
+        next_covariates: ArrayLike | None = None,
     ) -> tuple[Array | None, ColumnMap | None, str]:
         n_cov = len(data.prep_stats.cov_names)
         if n_cov == 0:
             return None, None, "none"
-        last = jnp.asarray(_unified_covariates(data)[-1])
+        if next_covariates is None:
+            warnings.warn(
+                "forecast without next_covariates: the last observed covariate row stands in for the row of "
+                "the first forecast step, which is one step stale (pass Preparer.transform_with_next's row; "
+                "a scenario forecaster still overrides the columns it sets)",
+                UserWarning,
+                stacklevel=3,
+            )
+            last = jnp.asarray(unified_covariates(data)[-1])
+        else:
+            last = jnp.asarray(next_covariates, dtype=jnp.float64)
+            if last.shape != (n_cov,) or not bool(jnp.all(jnp.isfinite(last))):
+                raise ConfigError(
+                    f"next_covariates must be a finite ({n_cov},) row in prep_stats.cov_names order, "
+                    f"got shape {last.shape}",
+                    path="next_covariates",
+                )
         colmap = ColumnMap.from_dataset(data)
         if horizon == 1:
             return jnp.broadcast_to(last, (n_sim, 1, n_cov)), colmap, "none"
@@ -405,11 +432,16 @@ class MonteCarloForecaster:
         n_sim: int,
         seed: int,
         posterior: Posterior | None = None,
+        next_covariates: ArrayLike | None = None,
     ) -> ForecastResult:
         """Forecast `horizon` steps from the end of `data` (`posterior` reuses a supplied filter pass).
 
+        `next_covariates` is the `(K,)` standardized covariate row of the first forecast step in
+        `prep_stats.cov_names` order (known at the origin; see the class docstring).
+
         Raises:
-            ConfigError: `horizon < 1`, `n_sim < 1`, or covariates with `horizon > 1` and no forecaster.
+            ConfigError: `horizon < 1`, `n_sim < 1`, covariates with `horizon > 1` and no forecaster, or a
+                malformed `next_covariates`.
             NumericalError: `n_sim * horizon * M > 2e8` (use fewer simulations) or non-finite output.
         """
         _reject_autoregressive(self.spec)
@@ -430,7 +462,7 @@ class MonteCarloForecaster:
         dt_future = jnp.asarray(dt_np)
 
         log_alpha_t = self._origin_log_alpha(fit, data, posterior)
-        cov_paths, colmap, forecaster_name = self._cov_paths(data, horizon, n_sim, seed)
+        cov_paths, colmap, forecaster_name = self._cov_paths(data, horizon, n_sim, seed, next_covariates)
         key = key_for(seed, PURPOSE_FORECAST, FORECAST_PATHS)
         if self.spec.engine == "explicit":
             paths = forecast_paths_explicit(

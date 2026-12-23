@@ -55,7 +55,7 @@ criteria and regime shares of each fold's fit, and the metrics that origin hooks
 | File | Content |
 |---|---|
 | `backtest_metrics.parquet` | long: `fold` (int64), `horizon` (int64), `metric` (string), `value` (float64); one row per `(fold, horizon, metric)`, dict-valued metrics as `<metric>.<key>` |
-| `backtest_folds.parquet` | the fold table: row indices (`train_start .. test_end`, ends exclusive), their timestamps, `fit_time` (s) and the fit summary `objective`, `loglik`, `converged`, `n_iter`, `restart_gap` (gap between the two best restarts) |
+| `backtest_folds.parquet` | the fold table: row indices (`train_start .. test_end`, ends exclusive), their timestamps, `fit_time` (s) and the fit summary `objective`, `loglik`, `converged`, `n_iter`, `restart_gap` (gap between the two best restart objectives, in nats) |
 | `backtest_summary.parquet` | `horizon, metric, mean, sd, n`: across folds; `pit_ks` / `pit_ks_pvalue` pool the origins (`n` = origins) |
 | `strategy.parquet` | with `evaluation.strategy` only: `fold, time, position` (`position_<m>` for `M > 1`), `return`, `gross`, `equity`, `turnover`, `dt` |
 | `backtest.json` | `config`, `seed`, `snapshot_ids` (primary first, then the covariates), `n_free`, `versions`, `wall_s`; read by `compare --reuse` |

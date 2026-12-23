@@ -24,7 +24,9 @@ def _gamma_fn(x: Array) -> Array:
 @register("duration", "weibull")
 @dataclass(frozen=True)
 class WeibullDuration(ExplicitDurationBase):
-    """`x ~ Weibull(shape_i, scale_i)`, `d = ceil(x / dt)`; `E[x] = scale * Gamma(1 + 1/shape)`.
+    """`x ~ Weibull(shape_i, scale_i)`, `d = ceil(x / dt)`.
+
+    `E[x] = scale * Gamma(1 + 1/shape)` and `E[d] ~ E[x] / dt + 1/2`.
 
     Entry-time link: `log scale_i = log scale_i^0 + c_i . z_entry`.
     """
@@ -47,15 +49,17 @@ class WeibullDuration(ExplicitDurationBase):
     def _tail_one(self, theta: Params, adj: Array | None, d_max: int, dt: float) -> Array:
         return 1.0 - _weibull_cdf(d_max * dt, theta["duration.shape"], self._scale(theta, adj))
 
-    def mean_sojourn(self, theta: Params, nominal_dt: float) -> Array:
-        """`scale * Gamma(1 + 1/shape)` (clock units)."""
-        del nominal_dt
-        return theta["duration.scale"] * _gamma_fn(1.0 + 1.0 / theta["duration.shape"])
+    def _excess_mean(self, theta: Params, a: float) -> Array:
+        """`E[(x - a)^+] = scale Gamma(1 + 1/k) Q(1/k, (a / scale)^k)`."""
+        k, s = theta["duration.shape"], theta["duration.scale"]
+        return s * _gamma_fn(1.0 + 1.0 / k) * jsp_special.gammaincc(1.0 / k, (a / s) ** k)
 
-    def init_from_mean_sojourn(self, mean_steps: Array, nominal_dt: float) -> Params:
-        """`shape = 1.5`, `scale = mean / Gamma(1 + 1/1.5)` with `mean = mean_steps * nominal_dt`."""
-        mean = mean_steps * nominal_dt
+    def _init_continuous(self, mean: Array) -> Params:
+        """`shape = 1.5`, `scale = mean / Gamma(1 + 1/1.5)`."""
         return {
             "duration.shape": jnp.full_like(mean, _INIT_SHAPE),
             "duration.scale": mean / _gamma_fn(jnp.asarray(1.0 + 1.0 / _INIT_SHAPE)),
         }
+
+    def _rescale(self, theta: Params, ratio: Array) -> Params:
+        return {**theta, "duration.scale": theta["duration.scale"] * ratio}

@@ -75,6 +75,10 @@ from the configured forecaster (fitted on the training window only); `forecast_p
 | `horizon_times` | `(h,)` | weekday timestamps after `origin_time` |
 
 Notes: the output is bitwise reproducible per `(fit, data, horizon, n_sim, seed)`; `n_sim * h * M > 2e8`
-raises `NumericalError`; with covariates and `h > 1` a covariate forecaster is required, and the *last
-observed* covariate row stands in for the (unobserved) row of the first forecast step. For the explicit
-engine the unchunked `forward` is used, so very long samples (`T * N * D_max > 5e7`) are not supported.
+raises `NumericalError`; with covariates and `h > 1` a covariate forecaster is required. The first forecast
+step uses the covariate row that is already known at the origin (`next_covariates`, from
+`Preparer.transform_with_next`; `Project.forecast` finds it on its own for the dataset `load_data` returned,
+or in `next_covariates.json` for a re-read `prepared.parquet` with the same last time, snapshots and
+standardization). Without it the last observed row stands in (one step stale) with a warning. For the
+explicit engine the unchunked `forward` is used, so very long samples (`T * N * D_max > 5e7`) are not
+supported.

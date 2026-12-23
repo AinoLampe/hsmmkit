@@ -19,6 +19,7 @@ from hsmmkit.model.params.priors import (
     LkjPrior,
     LogNormalPrior,
     NormalPrior,
+    lkj_cholesky_log_prob,
 )
 from hsmmkit.model.params.spec import ParamSpec, Prior
 
@@ -42,4 +43,5 @@ __all__ = [
     "PositiveBijector",
     "Prior",
     "SimplexRefBijector",
+    "lkj_cholesky_log_prob",
 ]

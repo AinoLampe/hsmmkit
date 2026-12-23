@@ -8,16 +8,20 @@ irregular steps, tied or
 ordered parameters) by ECM (`estimation.ecm`: a few BFGS steps on the block's expected complete-data
 log-likelihood, accepted only if it improves). `FitResult.diagnostics["em"]` records which was used.
 
+Monitored quantity (ST-72): the log-posterior `log_post = loglik + log p(theta)` (`log p = 0` without
+`use_priors`), which every MAP-EM iteration increases; the log-likelihood alone may fall under prior
+shrinkage.
 Tempering (`estimation.em.tempering`): the E-step runs on `beta * ell` with `beta_k = beta0^(1 - k / steps)`
 for the first `steps` iterations, then `beta = 1`; convergence and the monotonicity check apply from the
 first `beta = 1` iteration on (the `beta < 1` entries stay in `loglik_trace` and need not be monotone).
-Otherwise stop when the log-likelihood gain is `<= tol_f * max(1, |loglik|)` or after `max_iter`
-iterations. Monotonicity is asserted when `HSMMKIT_DEBUG=1` (or `debug=True`): a decrease beyond
-`1e-10` raises
-`NumericalError`. Multi-start follows MAP (`cfg.restarts` starts cycled over `cfg.init`, same keys, best final
-log-likelihood wins); `estimation.em.warm_start_from: map` runs EM from the MAP optimum instead. `use_priors`
-adds the Dirichlet pseudo-counts of the jump rows (closed form) or `log p` (ECM blocks; no `log|J|`,
-ADR-0028).
+Otherwise stop when the gain of `log_post` is `<= tol_f * max(1, |log_post|)` or after `max_iter`
+iterations. Monotonicity of `log_post` is asserted when `HSMMKIT_DEBUG=1` (or `debug=True`): a decrease
+beyond `1e-10` raises `NumericalError`. `restarts["loglik_trace"]` keeps the log-likelihood of every
+iteration. Multi-start follows MAP (`cfg.restarts` starts cycled over `cfg.init`, same keys, best final
+`log_post` wins); `estimation.em.warm_start_from: map` runs EM from the MAP optimum instead. `use_priors`
+adds the Dirichlet pseudo-counts of the jump rows and of the initial distribution (closed form); a block with
+any other configured prior is updated by ECM on `Q + log p` (`block_plan`; no `log|J|`, ADR-0028).
+`FitResult.objective = -log_post`, the definition of `method: map`.
 """
 
 from __future__ import annotations
@@ -153,6 +157,19 @@ def _em_step(
     return new, jnp.sum(stats.loglik)
 
 
+@partial(jax.jit, static_argnames=("spec",))
+def _log_prior_value(theta: Params, spec: ModelSpec, space: StateSpace) -> Array:
+    """`log p(theta)` as in the MAP objective (ParamSpec priors plus the components' extra priors)."""
+    from hsmmkit.estimation.objective import _log_prior
+
+    return _log_prior(theta, spec, space, ParamManager(spec.param_specs))
+
+
+def log_prior_of(theta: Params, spec: ModelSpec, space: StateSpace, use_priors: bool) -> float:
+    """`log p(theta)` (Python float), or `0.0` without `use_priors` (ST-72)."""
+    return float(_log_prior_value(theta, spec, space)) if use_priors else 0.0
+
+
 def _debug_on(debug: bool | None) -> bool:
     return bool(debug) if debug is not None else os.environ.get("HSMMKIT_DEBUG") == "1"
 
@@ -169,16 +186,18 @@ def run_em(
 ) -> tuple[Params, list[float], bool, int]:
     """EM from `theta0` on the padded batch `pb`: `(theta, loglik trace, converged, n_iter)`.
 
-    The trace holds the log-likelihood at the start of every iteration, then the final one. During the
-    tempering schedule neither convergence nor monotonicity is checked.
+    The trace holds the log-likelihood at the start of every iteration. Convergence and the monotonicity
+    check use the log-posterior (`loglik + log p` under `use_priors`, ST-72). During the tempering schedule
+    neither is checked.
     """
     check = _debug_on(debug)
     em_cfg = cfg.em
     schedule = tempering_schedule(em_cfg, cfg.max_iter)
     inner = em_cfg.ecm.inner_iter if em_cfg is not None else 5
-    plan = plan if plan is not None else block_plan(spec, pb)
+    plan = plan if plan is not None else block_plan(spec, pb, cfg.use_priors)
     theta = dict(theta0)
     trace: list[float] = []
+    post: list[float] = []
     converged = False
     n_iter = 0
     for n_iter in range(1, cfg.max_iter + 1):
@@ -200,18 +219,19 @@ def run_em(
             raise NumericalError("non-finite log-likelihood during EM", path="loglik")
         if warm:
             trace.append(ll)
+            post.append(ll)
             theta = dict(new)
             continue
-        if (
-            check
-            and len(trace) > len(schedule)
-            and ll < trace[-1] - (MONOTONE_SLACK + 1e-13 * abs(trace[-1]))
-        ):
+        lp = ll + log_prior_of(theta, spec, space, cfg.use_priors)  # log-posterior of `theta` (ST-72)
+        if not np.isfinite(lp):
+            raise NumericalError("non-finite log-posterior during EM", path="log_prior")
+        if check and len(post) > len(schedule) and lp < post[-1] - (MONOTONE_SLACK + 1e-13 * abs(post[-1])):
             raise NumericalError(
-                f"EM log-likelihood decreased: {trace[-1]!r} -> {ll!r} at iteration {n_iter}", path="loglik"
+                f"EM log-posterior decreased: {post[-1]!r} -> {lp!r} at iteration {n_iter}", path="loglik"
             )
         trace.append(ll)
-        if len(trace) > len(schedule) + 1 and abs(ll - trace[-2]) <= cfg.tol_f * max(abs(ll), 1.0):
+        post.append(lp)
+        if len(post) > len(schedule) + 1 and abs(lp - post[-2]) <= cfg.tol_f * max(abs(lp), 1.0):
             converged = True
             break
         theta = dict(new)
@@ -244,8 +264,8 @@ class EMEstimator:
     def _engine(self) -> Any:  # noqa: ANN401
         return ExpandedHMMEngine()
 
-    def _plan(self, spec: ModelSpec, pb: PaddedBatch) -> Plan:
-        return block_plan(spec, pb)
+    def _plan(self, spec: ModelSpec, pb: PaddedBatch, use_priors: bool = False) -> Plan:
+        return block_plan(spec, pb, use_priors)
 
     def _run(
         self,
@@ -272,8 +292,9 @@ class EMEstimator:
         """Run `cfg.restarts` EM runs and return the best as a `FitResult(estimator="em")`.
 
         `data` may be a `SequenceBatch` (the counts are pooled over the sequences). `FitResult.objective` is
-        `-loglik` (EM's objective is the likelihood; no prior term); `restarts` has one row per start,
-        with its `loglik_trace`; `diagnostics["em"]` names the method of every block and the tempering used.
+        `-(loglik + log p)` under `use_priors` (the MAP objective, ST-72), else `-loglik`; the best restart is
+        the one with the highest log-posterior. `restarts` has one row per start, with its `objective` and its
+        `loglik_trace`; `diagnostics["em"]` names the method of every block and the tempering used.
 
         Raises:
             ConfigError: an unsupported structure (see `check_em_supported`).
@@ -302,7 +323,7 @@ class EMEstimator:
             init_data = observed_rows(data)
             first = data
         em_cfg = self._section(cfg)
-        plan = self._plan(spec, pb)
+        plan = self._plan(spec, pb, cfg.use_priors)
         starts: list[tuple[str, Params]] = []
         if em_cfg.warm_start_from == "map":
             optimum = map_fit(spec, data if batch is None else batch, cfg, seed)
@@ -329,7 +350,9 @@ class EMEstimator:
             theta, trace, converged, n_iter = out[:4]
             extras.append(out[4] if len(out) > 4 else None)
             ll = self._final(theta, spec, space, pb)
-            score = trace[-1] if self.score_from_trace else ll
+            score = (
+                trace[-1] if self.score_from_trace else ll + log_prior_of(theta, spec, space, cfg.use_priors)
+            )
             runs.append((theta, score))
             lls.append(ll)
             rows.append(
@@ -379,7 +402,9 @@ class EMEstimator:
             estimator=self.name,  # type: ignore[arg-type]
             params=theta,
             uparams=u,
-            objective=-score if self.score_from_trace else -ll,
+            objective=(
+                -score if self.score_from_trace else -(ll + log_prior_of(theta, spec, space, cfg.use_priors))
+            ),
             loglik=ll,
             restarts=pd.DataFrame(rows),
             converged=bool(rows[best]["converged"]),

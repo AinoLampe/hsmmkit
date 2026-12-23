@@ -24,6 +24,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from hsmmkit.engine.augmented import phase_steps_row
 from hsmmkit.engine.base import Posterior, filtered_row
 from hsmmkit.engine.expanded_hmm import (
     ExpandedHMMEngine,
@@ -81,21 +82,13 @@ def _row(z: Covariates | None, key: str, width: int | None) -> np.ndarray:
 def _remaining_steps(
     theta: Params, spec: ModelSpec, space: StateSpace, log_alpha: Array, dt: Array, z_d: Array
 ) -> Array:
-    """`(N,)` expected remaining steps of the current segment under the filtered distribution.
+    """`(N,)` expected steps the current segment still occupies (step `t` included) under the filtered law.
 
-    The array form of `engine.augmented.expected_remaining_steps` for one step: in phase `c` of `r_i`,
-    `r_i - c + 1` phases remain, each lasting `1 / a_i` steps; weighted by `P(phase | regime i, y_1:t)`.
+    One row of `engine.augmented.expected_remaining_steps` (the same `phase_steps_row`, ST-75): in phase
+    `c` of `r_i`, `(r_i - c + 1) / a_s` with the per-state advance probability of `A_t`; absorbing regimes
+    give `+inf` (never left), so a remaining-duration alert never fires for them.
     """
-    index = space.index
-    probs = jax.nn.softmax(log_alpha)  # (S,)
-    r = jnp.asarray([spec.duration.n_phases(i) for i in range(spec.n_states)])
-    steps = (r[index.regime_of] - index.phase_of + 1).astype(probs.dtype)  # (S,)
-    a = spec.duration.advance_prob(theta, dt[None], z_d[None, :])[0]  # (N,)
-    a_safe = jnp.where(a > 0, a, 1.0)
-    mass = probs @ index.collapse
-    safe_mass = jnp.where(mass > 0, mass, 1.0)
-    weighted = ((probs * steps) @ index.collapse) / a_safe
-    return jnp.where(mass > 0, weighted / safe_mass, 0.0)
+    return phase_steps_row(jax.nn.softmax(log_alpha), spec, space, theta, dt, z_d)
 
 
 def _step_fn(
@@ -621,6 +614,7 @@ class ExpandedOnlineFilter:
         covariate_forecaster: CovariateForecaster | None = None,
         seed: int = 0,
         quantiles: Sequence[float] = (0.1, 0.5, 0.9),
+        next_covariates: ArrayLike | None = None,
     ) -> ForecastResult:
         """Monte-Carlo forecast from the live state: `softmax(state.log_alpha)` is the origin distribution.
 
@@ -636,6 +630,9 @@ class ExpandedOnlineFilter:
             covariate_forecaster: needed for `horizon > 1` with covariates.
             seed: RNG seed.
             quantiles: cumulative-return quantile levels.
+            next_covariates: the `(K,)` standardized covariate row of the first forecast step, known at the
+                origin (ST-71; `MonteCarloForecaster.forecast`). Without it the last row of `data` stands in,
+                with a `UserWarning` (one step stale).
         """
         from hsmmkit.config.schema import ForecastSection
         from hsmmkit.inference.forecast import MonteCarloForecaster
@@ -649,7 +646,9 @@ class ExpandedOnlineFilter:
         )
         zeros = jnp.zeros((1, self.space.n_expanded))
         origin = Posterior(state.log_alpha[None, :], zeros, zeros, state.log_norm, self.space.index)
-        return mc.forecast(self.fit_of(state), data, horizon, n_sim, seed, posterior=origin)
+        return mc.forecast(
+            self.fit_of(state), data, horizon, n_sim, seed, posterior=origin, next_covariates=next_covariates
+        )
 
     def update_from_time(
         self,

@@ -28,6 +28,8 @@ from hsmmkit.utils.clock import get_clock
 from hsmmkit.utils.errors import ConfigError, DataError
 
 if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
+
     from hsmmkit.config.schema import ProjectConfig
     from hsmmkit.data.contracts import PreparedDataset
     from hsmmkit.estimation.results import FitResult
@@ -318,11 +320,13 @@ class OnlineSession:
         n_sim: int | None = None,
         seed: int | None = None,
         history: PreparedDataset | None = None,
+        next_covariates: ArrayLike | None = None,
     ) -> ForecastResult:
         """Monte-Carlo forecast from the current state (defaults: `forecast.horizon`, `forecast.n_sim`).
 
         Without `history` a one-row history of the last processed row is used, which supports models without
-        covariates; with covariates pass the prepared `history` ending at the current step.
+        covariates; with covariates pass the prepared `history` ending at the current step and the covariate
+        row of the next step (`next_covariates`, known at the current step; ST-71).
         """
         cfg = self.config.forecast
         data = history if history is not None else self._one_row_history()
@@ -333,6 +337,7 @@ class OnlineSession:
             data,
             seed=self.config.project.seed if seed is None else seed,
             quantiles=cfg.quantiles,
+            next_covariates=next_covariates,
         )
 
     def _one_row_history(self) -> PreparedDataset:

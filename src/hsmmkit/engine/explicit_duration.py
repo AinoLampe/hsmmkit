@@ -38,6 +38,7 @@ from hsmmkit.engine.constraints import boundary_code, check_feasible, explicit_c
 from hsmmkit.engine.expanded_hmm import _check_finite, _check_posterior, _regime_log_emis, _safe_logsumexp
 from hsmmkit.model.duration.base import residual_log_pmf
 from hsmmkit.model.transition import build_memory_layout
+from hsmmkit.statespace.builders import stationary_distribution
 from hsmmkit.statespace.index import StateIndex
 from hsmmkit.utils.clock import is_irregular
 from hsmmkit.utils.errors import ConfigError, NumericalError
@@ -91,8 +92,16 @@ def _log_jump(spec: ModelSpec, space: StateSpace, theta: Params, data: PreparedD
 
 def _log_pmf(spec: ModelSpec, theta: Params, data: PreparedDataset) -> Array:
     """`(N, D_max)`, or `(T, N, D_max)` with duration covariates (entry-time link at the segment start)."""
-    family, d_max, nominal_dt = spec.duration, spec.d_max, data.nominal_dt
-    z_d = data.cov_duration
+    return sojourn_log_pmf(spec, theta, data.cov_duration, data.nominal_dt)
+
+
+def sojourn_log_pmf(spec: ModelSpec, theta: Params, z_d: Array | None, nominal_dt: float) -> Array:
+    """The sojourn pmf the recursion uses (before left-censoring and supervision masks).
+
+    `(N, D_max)`, or `(T, N, D_max)` per segment start with duration covariates; an absorbing regime has
+    `p(d) = delta_{d, D_max}`.
+    """
+    family, d_max = spec.duration, spec.d_max
     if z_d is None or z_d.shape[-1] == 0 or not getattr(family, "cov_idx", ()):
         lp = jnp.asarray(family.log_pmf(theta, d_max, nominal_dt, None))
     else:
@@ -107,16 +116,20 @@ def _log_pmf(spec: ModelSpec, theta: Params, data: PreparedDataset) -> Array:
     return lp
 
 
-def _stationary_jump(pi: Array, n_iter: int = 2000) -> Array:
-    """Stationary distribution of the jump matrix (lazy power iteration: also converges if periodic)."""
-    n = pi.shape[0]
+def left_censor_log_pmf(log_pmf: Array, t_len: int) -> tuple[Array, Array]:
+    """`((T, N, D_max) per-start table, first-start pmf)` of a left-censored sequence (E12-T04).
 
-    def body(v: Array, _: None) -> tuple[Array, None]:
-        v = 0.5 * (v + v @ pi)
-        return v / jnp.sum(v), None
+    The first segment (start 0) is already running: its row is the residual-life pmf; the initial law uses
+    the first-start pmf `log_pmf0` (stationary occupancy).
+    """
+    table = jnp.broadcast_to(log_pmf, (t_len, *log_pmf.shape[-2:])) if log_pmf.ndim == 2 else log_pmf
+    log_pmf0 = table[0]
+    return table.at[0].set(residual_log_pmf(log_pmf0)), log_pmf0
 
-    v, _ = jax.lax.scan(body, jnp.full((n,), 1.0 / n), None, length=n_iter)
-    return v
+
+def _stationary_jump(pi: Array) -> Array:
+    """Stationary distribution of the jump matrix (exact linear solve, also for periodic chains; ST-67)."""
+    return stationary_distribution(pi)
 
 
 def _log_rho(spec: ModelSpec, theta: Params, log_pmf0: Array | None = None) -> Array:
@@ -199,12 +212,7 @@ def _build_inputs(
     log_pmf = _log_pmf(spec, theta, data)
     log_pmf0 = None
     if spec.left_censored:
-        # first segment: residual-life pmf (needs a per-start table), stationary occupancy as the initial law
-        table = (
-            jnp.broadcast_to(log_pmf, (ell.shape[0], *log_pmf.shape[-2:])) if log_pmf.ndim == 2 else log_pmf
-        )
-        log_pmf0 = table[0]
-        log_pmf = table.at[0].set(residual_log_pmf(log_pmf0))
+        log_pmf, log_pmf0 = left_censor_log_pmf(log_pmf, ell.shape[0])
     absorbing = None
     if topology is not None and topology.absorbing:
         absorbing = jnp.asarray(np.isin(np.arange(spec.n_states), topology.absorbing))

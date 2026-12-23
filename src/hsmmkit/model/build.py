@@ -170,6 +170,15 @@ def required_series_support(cfg: ProjectConfig) -> tuple[Support, ...] | None:
     return tuple(cast("Support", s) for _, s in sorted(pairs))
 
 
+def _strongly_connected(allowed: np.ndarray) -> bool:
+    """Whether the regime graph `allowed (N, N)` (self-loops implied) is strongly connected."""
+    n = allowed.shape[0]
+    reach = np.asarray(allowed, dtype=bool) | np.eye(n, dtype=bool)
+    for _ in range(n):
+        reach = reach | (reach.astype(int) @ reach.astype(int) > 0)
+    return bool(reach.all())
+
+
 def build_model_spec(cfg: ProjectConfig, data: PreparedDataset | SequenceBatch) -> ModelSpec:
     """Assemble a `ModelSpec` (structure + `param_specs`) from `cfg.model` and `data`'s covariate names.
 
@@ -326,17 +335,13 @@ def build_model_spec_from(cfg: ProjectConfig, inputs: BuildInputs) -> ModelSpec:
                 path="model.duration.covariates",
             )
     initial = m.initial_state
-    if m.left_censored and m.engine == "explicit" and initial != "free" and not topology.is_full:
-        allowed = topology.allowed
-        reach = allowed | np.eye(n, dtype=bool)
-        for _ in range(n):
-            reach = reach | (reach.astype(int) @ reach.astype(int) > 0)
-        if not bool(reach.all()):
-            raise ConfigError(
-                "left_censored needs the stationary regime occupancy, which is degenerate for a topology "
-                "that is not strongly connected (absorbing or one-way regimes): use initial_state: free",
-                path="model.left_censored",
-            )
+    strongly_connected = topology.is_full or _strongly_connected(topology.allowed)
+    if m.left_censored and m.engine == "explicit" and initial != "free" and not strongly_connected:
+        raise ConfigError(
+            "left_censored needs the stationary regime occupancy, which is degenerate for a topology "
+            "that is not strongly connected (absorbing or one-way regimes): use initial_state: free",
+            path="model.left_censored",
+        )
     if m.left_censored and m.engine == "expanded" and initial != "stationary":
         warnings.warn(
             "left_censored implies initial_state: stationary for the expanded engine",
@@ -344,6 +349,14 @@ def build_model_spec_from(cfg: ProjectConfig, inputs: BuildInputs) -> ModelSpec:
             stacklevel=2,
         )
         initial = "stationary"
+    if initial == "stationary" and not strongly_connected:
+        # not irreducible (absorbing or one-way regimes): zero or ambiguous stationary mass (ST-67)
+        raise ConfigError(
+            "initial_state: stationary needs an irreducible chain; with a topology that is not strongly "
+            "connected (absorbing or one-way regimes) some regimes get zero or ambiguous stationary mass: "
+            "use uniform or free",
+            path="model.left_censored" if m.left_censored else "model.initial_state",
+        )
     assert m.d_max is not None  # `_resolve_d_max` (config/schema.py) always fills this in
 
     spec = ModelSpec(

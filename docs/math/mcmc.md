@@ -15,8 +15,9 @@ seed, backend and library versions give identical draws. Options: `chains`, `war
 
 **Priors.** A free unbounded parameter without a prior makes the posterior improper. With
 `default_priors: true` (the default) these weakly informative priors are attached: real parameters
-`Normal(0, 10 max(1, |init|))`, positive ones `LogNormal(mean log init, 3)`, `nu > 2` `LogNormal(log 10, 1.5)`, the
-diagonal of packed Cholesky factors `LogNormal(0, 3)`; compact domains (simplex, interval, pmf) are proper already.
+`Normal(0, 10 max(1, |init|))`, positive ones `LogNormal(mean log init, 3)`, `nu > 2` `LogNormal(log 10, 1.5)`, and
+packed Cholesky factors `LkjPrior(eta=1, scale=LogNormal(0, 3))` (the standard deviations `LogNormal(0, 3)`, uniform
+correlations; an `lkj` prior without `sd` keeps its `eta` and gets this scale prior); compact domains (simplex, interval, pmf) are proper already.
 With `default_priors: false` the parameters without a prior are listed in a `ConfigError`.
 
 **Output.** `FitResult.posterior_samples` is an ArviZ object (`DataTree` with ArviZ 1.x, `InferenceData` with 0.x):
