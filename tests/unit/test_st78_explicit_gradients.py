@@ -16,6 +16,7 @@ from hsmmkit.engine.expanded_hmm import ExpandedHMMEngine
 from hsmmkit.engine.explicit_duration import ExplicitDurationEngine
 from hsmmkit.estimation.map import fit
 from hsmmkit.model.duration.negbin import NegBinDuration
+from hsmmkit.plugins import REGISTRY
 from hsmmkit.statespace.builders import build_explicit
 from hsmmkit.utils.logspace import reverse_log_cumsum
 from tests.golden.test_e4_t06b_equivalence import paired_scenarios
@@ -243,3 +244,23 @@ def test_st78_explicit_map_fit_negbin_r3(tmp_path: Path) -> None:
     assert np.isfinite(explicit.objective)
     assert np.all(np.isfinite(np.asarray(explicit.uparams)))
     assert explicit.loglik == pytest.approx(expanded.loglik, rel=1e-6)
+
+
+def test_st78_explicit_gem_fit_negbin_r3_reaches_the_map_optimum(tmp_path: Path) -> None:
+    """The GEM duration M-step is differentiated too: with NaN gradients it stalled below the optimum."""
+    y = np.random.default_rng(8).normal(size=(300, 1))
+    y[60:130] = 2.5 + 0.7 * y[60:130]
+    y[200:260] = 2.5 + 0.7 * y[200:260]
+    data = dataset(y)
+    duration = {
+        "family": "negbin",
+        "r": [3, 3],
+        "params": {"rate": {"mode": "free", "init_mean_sojourn_steps": [40.0, 40.0]}},
+    }
+    cfg, spec = build(
+        tmp_path, 2, 400, duration_cfg=duration, means=[0.0, 2.0], scales=[1.0, 1.0], return_cfg=True
+    )
+    by_map = fit(spec, data, cfg.estimation, seed=2)
+    gem_cfg = cfg.estimation.model_copy(update={"method": "gem", "max_iter": 200})
+    by_gem = REGISTRY.get("estimator", "gem").fit(spec, data, gem_cfg, seed=2)
+    assert by_gem.loglik == pytest.approx(by_map.loglik, rel=1e-5)
