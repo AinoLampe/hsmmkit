@@ -41,7 +41,9 @@ class ParamSpec:
     Args:
         name: Dotted parameter name, e.g. `"emission.sigma"`.
         shape: Full shape of `theta[name]`, e.g. `(N,)` or `(N, K)`. The leading axis (if any) is
-            the "state" axis that `mode`, when given per-state, indexes.
+            the "state" axis that `mode`, when given per-state, indexes. Exception (ST-79): a 1-D
+            `simplex_ref` / `pmf` spec with a single `mode` is one row (one distribution over its `n`
+            entries, `n - 1` free coordinates), e.g. the shared `initial.logits`.
         domain: Bijector domain for every free/tied/bounded/prior entry.
         mode: One mode for the whole spec, or one per leading-index (state).
         value: Required wherever `mode == "fixed"`; broadcast/sliced to match `shape`.

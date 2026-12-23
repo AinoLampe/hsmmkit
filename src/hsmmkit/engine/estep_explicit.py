@@ -183,7 +183,9 @@ def _estep_batch(
         return jnp.sum(x * keep.reshape((-1,) + (1,) * (x.ndim - 1)), axis=0)
 
     gamma = jnp.where(pb.valid[:, :, None] & (keep > 0)[:, None, None], smoothed, 0.0)
-    rho = jax.ops.segment_sum(rho_post * keep[:, None], pb.group_index, num_segments=spec.n_groups)
+    # a shared initial law (`n_groups == 1`) takes every sequence, whatever its data group (ST-79)
+    group = pb.group_index if spec.n_groups > 1 else jnp.zeros_like(pb.group_index)
+    rho = jax.ops.segment_sum(rho_post * keep[:, None], group, num_segments=spec.n_groups)
     entry_k = out[7] * keep[:, None, None, None] if entry else None
     entry_c = out[8] * keep[:, None, None] if entry else None
     return ExplicitEStats(

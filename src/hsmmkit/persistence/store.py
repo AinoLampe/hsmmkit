@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import warnings
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
@@ -318,6 +319,8 @@ class ModelStore:
         except Exception as exc:  # safetensors raises its own error types for corrupt files
             raise PersistenceError(f"cannot read {PARAMS} of {src}: {exc}", path=str(src / PARAMS)) from exc
         u_np = stored.pop(U_KEY, None)
+        if u_np is not None and spec.initial == "free":
+            u_np = _upgrade_free_initial(stored, u_np, manager.n_free, src)
         if u_np is None or u_np.shape != (manager.n_free,):
             got = None if u_np is None else tuple(u_np.shape)
             raise PersistenceError(
@@ -354,6 +357,29 @@ class ModelStore:
             config_resolved=cfg.model_dump(mode="json"),
             pruned_states=tuple(int(i) for i in report.get("pruned_states", ())),
         )
+
+
+def _upgrade_free_initial(stored: dict[str, np.ndarray], u: np.ndarray, n_free: int, src: Path) -> np.ndarray:
+    """Map a bundle written before ST-79 (`initial.logits = [1, ..., 1]`, no free coordinates) to uniform.
+
+    Such a model was never given an estimated initial law. `stored` is updated in place; the returned `u` has
+    the appended `n1 - 1` zeros of the uniform law (the initial spec is the last one).
+    """
+    law = stored.get("initial.logits")
+    if law is None or law.ndim != 1 or law.shape[0] < 2 or not np.all(law == 1.0):
+        return u
+    n1 = law.shape[0]
+    if u.shape != (n_free - (n1 - 1),):
+        return u
+    stored["initial.logits"] = np.full((n1,), 1.0 / n1)
+    warnings.warn(
+        f"{src} was written before the initial law was estimated (ST-79): its unnormalized "
+        f"initial.logits are replaced by the uniform law. The stored loglik and objective are overstated by "
+        f"log({n1}) per sequence; refit to estimate the law.",
+        UserWarning,
+        stacklevel=2,
+    )
+    return np.concatenate([u, np.zeros(n1 - 1)])
 
 
 def _check_param_layout(saved: list[dict[str, Any]], spec: ModelSpec, src: Path) -> None:

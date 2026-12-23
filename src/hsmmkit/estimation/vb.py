@@ -18,16 +18,16 @@ the best final ELBO wins. `FitResult.params` are the posterior means (constraine
 `-ELBO`, `loglik` the log-likelihood at the posterior means, and `diagnostics["vb"]` holds `elbo_trace`
 and `q_params`.
 
-Supported: expanded engine, `initial_state: uniform`, `use_priors: true`. Each block (emission, phase advance,
-jump rows) is treated as *conjugate* when its family has a conjugate prior, no covariate link, a constant step
-and only free, untied, unordered parameters: Gaussian diagonal / full, Poisson, Bernoulli, Categorical
-emissions,
-geometric / negative-binomial durations, jump rows (also under a topology without absorbing regimes). Every
-other block is a *point* block (VB-EM hybrid, E13-T05b): its parameters stay point estimates, updated by the
-ECM
-conditional step of E13-T02b on the current expected counts, its log-weights in the E-step are its log-density
-at the point estimate, and its contribution to the ELBO is `log p(theta)` at the point estimate (the
-bound of a partially collapsed objective; it is still non-decreasing).
+Supported: expanded engine, `initial_state: uniform` or `free`, `use_priors: true`. A free initial law has a
+`Dirichlet(1)` prior per row (one row, or one per initial group) and is always conjugate. Each block
+(emission, phase advance, jump rows) is treated as *conjugate* when its family has a conjugate prior, no
+covariate link, a constant step and only free, untied, unordered parameters: Gaussian diagonal / full,
+Poisson, Bernoulli, Categorical emissions, geometric / negative-binomial durations, jump rows (also under a
+topology without absorbing regimes). Every other block is a *point* block (VB-EM hybrid, E13-T05b): its
+parameters stay point estimates, updated by the ECM conditional step of E13-T02b on the current expected
+counts, its log-weights in the E-step are its log-density at the point estimate, and its contribution to the
+ELBO is `log p(theta)` at the point estimate (the bound of a partially collapsed objective; it is still
+non-decreasing).
 
 After convergence a regime whose expected occupancy `sum gamma / sum T` is below `estimation.vb.prune_below`
 (default 0.01) is reported in `FitResult.pruned_states` and `diagnostics["vb"]["occupancy"]` (the model keeps
@@ -170,8 +170,8 @@ def check_vb_supported(spec: ModelSpec, pb: PaddedBatch) -> Treatment:
         raise ConfigError("VB supports the expanded engine only", path="model.engine")
     if spec.memory_mode != "segments" or spec.duration_conditioning != "current":
         raise ConfigError("VB needs segment memory with duration_conditioning 'current'", path="model")
-    if spec.initial != "uniform":
-        raise ConfigError("VB supports initial_state: uniform only", path="model.initial_state")
+    if spec.initial not in ("uniform", "free"):
+        raise ConfigError("VB supports initial_state: uniform or free", path="model.initial_state")
     if spec.duration_dependent_jumps or spec.left_censored:
         raise ConfigError("VB does not support duration-dependent jumps or left-censoring", path="model")
     topology = getattr(spec.transition, "topology", None)
@@ -214,6 +214,7 @@ class _Context:
         valid_dt = np.asarray(pb.dt)[np.asarray(pb.valid)]
         self.dt = float(valid_dt[0]) if valid_dt.size else float(pb.nominal_dt)
         self.mask = jnp.asarray(space.layout.target_mask)
+        self.free_initial = spec.initial == "free"
         self.keep_per_t = (not treat.duration) or (not treat.transition)
         keys = self._q_keys(spec, pb) if treat.emission else ()
         emission = VBEmission(spec.emission, keys, treat.emission)
@@ -285,6 +286,8 @@ class _Context:
             q["dur"] = {"a": self.beta_prior.a0 + stats.advance, "b": self.beta_prior.b0 + stats.stay}
         if self.treat.transition:
             q["jump"] = self.alpha0 + jnp.where(self.mask, stats.jump, 0.0)
+        if self.free_initial:
+            q["initial"] = self.alpha0 + stats.gamma1[:, self.space.phase1_idx]  # (G, S1)
         return q
 
     def _theta(self, q: dict[str, Any], point: Params) -> Params:
@@ -303,6 +306,10 @@ class _Context:
         if self.treat.emission:
             for k, v in q["emission"].items():
                 theta[f"vb.q.{k}"] = v
+        if self.free_initial:  # `E_q[log rho]`, exponentiated: sub-normalized like the other expected weights
+            alpha = q["initial"]
+            weights = jnp.exp(psi(alpha) - psi(jnp.sum(alpha, axis=-1, keepdims=True)))
+            theta["initial.logits"] = jnp.reshape(weights, jnp.shape(point["initial.logits"]))
         return theta
 
     def _kl(self, q: dict[str, Any]) -> Array:
@@ -315,6 +322,8 @@ class _Context:
             )
         if self.treat.transition:
             total = total + jnp.sum(dirichlet_kl(q["jump"], self.alpha0, self.mask))
+        if self.free_initial:
+            total = total + jnp.sum(dirichlet_kl(q["initial"], self.alpha0))
         return total
 
     def _point_prefixes(self) -> list[str]:
@@ -389,6 +398,10 @@ class _Context:
         if self.treat.transition:
             view = SimpleNamespace(jump=q["jump"])
             out = transition_mstep(self.spec, self.space, out, view, False)  # type: ignore[arg-type]
+        if self.free_initial:
+            alpha = q["initial"]
+            mean = alpha / jnp.sum(alpha, axis=-1, keepdims=True)
+            out["initial.logits"] = jnp.reshape(mean, jnp.shape(theta["initial.logits"]))
         return out
 
     def posterior_sd(self, q: dict[str, Any], theta: Params) -> dict[str, np.ndarray]:
@@ -397,6 +410,11 @@ class _Context:
         if self.treat.emission and hasattr(self.prior, "sd_params"):
             for name, value in self.prior.sd_params(q["emission"]).items():
                 out[name] = np.asarray(jnp.reshape(value, jnp.shape(theta[name])))
+        if self.free_initial:
+            alpha = q["initial"]
+            total = jnp.sum(alpha, axis=-1, keepdims=True)
+            sd = jnp.sqrt(alpha * (total - alpha) / (total**2 * (total + 1.0)))
+            out["initial.logits"] = np.asarray(jnp.reshape(sd, jnp.shape(theta["initial.logits"])))
         if self.treat.duration and "duration.rate" in theta:
             a, b = q["dur"]["a"], q["dur"]["b"]
             mean = a / (a + b)

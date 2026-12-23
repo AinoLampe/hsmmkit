@@ -21,7 +21,7 @@ initialization method (one E-step there gives the first `q`); restarts follow MA
 `diagnostics["vb"]` has `elbo_trace` and `q_params`. Priors are the weakly informative defaults (Gaussian priors
 scaled to the data: `E[tau] = 1 / var(y)`, `kappa0 = 0.01`; Beta(1, 1); Dirichlet(1)); `use_priors: false` is
 invalid; `diagnostics["vb"]["q_params"]` keep the run's state numbering (per-regime entries are renumbered like `params`).
-Expanded engine and `initial_state: uniform` only.
+Expanded engine; `initial_state: uniform` or `free` (a `Dirichlet(1)` posterior per initial-law row).
 
 **VB-EM hybrid.** A block is conjugate only if its family has a conjugate prior, no covariate link, a constant step
 and free, untied, unordered parameters. Every other block (covariate links, Student-t, irregular steps, fixed /

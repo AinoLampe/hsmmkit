@@ -434,10 +434,17 @@ def _permute_extras(extras: dict[str, Any], perm: np.ndarray | None, spec: Model
             k: (np.asarray(v)[perm] if np.ndim(v) >= 1 and np.shape(v)[0] == n else v)
             for k, v in out["std_errors"].items()
         }
+        initial = out["std_errors"].get("initial.logits")
+        if initial is not None and np.shape(initial)[-1] == n:  # regimes are the last axis, not the groups
+            old = extras["std_errors"]["initial.logits"]
+            out["std_errors"]["initial.logits"] = np.asarray(old)[..., perm]
     q = out.get("q_params")
     if isinstance(q, dict):
         new_q: dict[str, Any] = {}
         for block, value in q.items():
+            if block == "initial":  # `(G, S1)`: regimes are the columns
+                new_q[block] = np.asarray(value)[:, perm] if np.shape(value)[1] == n else value
+                continue
             if block == "jump":
                 if spec.order == 1:  # rows are the regimes, columns the targets
                     new_q[block] = np.asarray(value)[perm][:, perm]

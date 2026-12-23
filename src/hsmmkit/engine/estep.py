@@ -247,7 +247,9 @@ def _estep_batch(
     nonempty = pb.lengths > 0
     n_groups = spec.n_groups
     keep = nonempty.astype(gamma_0.dtype)
-    gamma1 = jax.ops.segment_sum(gamma_0 * keep[:, None], pb.group_index, num_segments=n_groups)
+    # a shared initial law (`n_groups == 1`) takes every sequence, whatever its data group (ST-79)
+    group = pb.group_index if n_groups > 1 else jnp.zeros_like(pb.group_index)
+    gamma1 = jax.ops.segment_sum(gamma_0 * keep[:, None], group, num_segments=n_groups)
 
     def total(x: Array) -> Array:
         return jnp.sum(x * keep.reshape((-1,) + (1,) * (x.ndim - 1)), axis=0)
