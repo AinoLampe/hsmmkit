@@ -11,7 +11,8 @@ $J(u) = -\sum_b \ell_b(\theta(u)) - \log p(\theta) - \log|\det J|$ (`BatchedEngi
 `batched_loglik`, E12-T01b). The pooled data-driven inits (`rolling_kmeans`) compute the rolling scale inside each
 sequence, so a window never straddles a boundary, and count sojourn runs and jump transitions per sequence.
 
-With `initial_state: free` the initial law is a free parameter `initial.logits` over the $S_1$ first-phase states.
+With `initial_state: free` the initial law is a free parameter `initial.logits` over the $S_1$ first-phase states
+($S_1 - 1$ free coordinates per row).
 `initial_groups: per_group` gives it one row per group, $\rho^{(g)}$, and sequence $b$ starts from the row of its
 group; `FitResult.diagnostics["initial_groups"]` lists the group names (sorted, the order of
 `SequenceBatch.group_names`) and `Project.score` maps a new batch's groups to rows, with the mean of the rows as

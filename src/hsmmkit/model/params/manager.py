@@ -34,6 +34,12 @@ Params = dict[str, Array]
 
 _FIXED: Mode = "fixed"
 _TIED: Mode = "tied"
+_SIMPLEX_FLOOR = 1e-300
+
+
+def _is_single_row(spec: ParamSpec) -> bool:
+    """A 1-D `simplex_ref` / `pmf` spec is one distribution, not `n` rows of size 1 (ST-79)."""
+    return spec.domain in ("simplex_ref", "pmf") and len(spec.shape) == 1 and isinstance(spec.mode, str)
 
 
 def _base_bijector(spec: ParamSpec) -> Bijector:
@@ -93,6 +99,7 @@ class _SpecPlan:
     is_increasing: bool
     # non-increasing: one entry per state, in state order; increasing: a single entry
     state_modes: list[Mode] = field(default_factory=list)
+    single_row: bool = False  # a 1-D simplex spec: the whole vector is one row (ST-79)
     coords: dict[int, _Coord] = field(default_factory=dict)  # state_index -> its own/tied _Coord
     increasing_coord: _Coord | None = None
     prior_states: list[int] = field(default_factory=list)
@@ -128,8 +135,12 @@ class ParamManager:
     # --- planning ------------------------------------------------------------------------
 
     def _plan_regular(self, spec: ParamSpec, offset: int, tie_coords: dict[str, _Coord]) -> int:
-        n0 = spec.shape[0] if spec.shape else 1
-        rest = spec.shape[1:] if spec.shape else ()
+        single_row = _is_single_row(spec)
+        if single_row:
+            n0, rest = 1, spec.shape
+        else:
+            n0 = spec.shape[0] if spec.shape else 1
+            rest = spec.shape[1:] if spec.shape else ()
         cell_size = math.prod(rest) if rest else 1
         modes = (spec.mode,) * n0 if isinstance(spec.mode, str) else spec.mode
         if len(modes) != n0:
@@ -143,7 +154,9 @@ class ParamManager:
         if any(m == "tied" for m in modes) and spec.tie_group is None:
             raise ConfigError("mode='tied' requires tie_group", path=spec.name)
 
-        plan = _SpecPlan(spec=spec, n0=n0, rest=rest, is_increasing=False, state_modes=list(modes))
+        plan = _SpecPlan(
+            spec=spec, n0=n0, rest=rest, is_increasing=False, state_modes=list(modes), single_row=single_row
+        )
         bijector = _base_bijector(spec)
         free_count = _free_count(spec.domain, cell_size)
 
@@ -238,10 +251,12 @@ class ParamManager:
             for i in range(plan.n0):
                 if plan.state_modes[i] == _FIXED:
                     assert plan.spec.value is not None
-                    cells.append(jnp.asarray(plan.spec.value[i] if plan.spec.shape else plan.spec.value))
+                    value = plan.spec.value
+                    cells.append(jnp.asarray(value[i] if plan.spec.shape and not plan.single_row else value))
                 else:
                     cells.append(plan.coords[i].forward(u))
-            theta[plan.spec.name] = jnp.stack(cells, axis=0) if plan.spec.shape else jnp.asarray(cells[0])
+            stacked = plan.spec.shape and not plan.single_row
+            theta[plan.spec.name] = jnp.stack(cells, axis=0) if stacked else jnp.asarray(cells[0])
         return theta
 
     def flatten(self, theta: Params) -> Array:
@@ -262,7 +277,9 @@ class ParamManager:
                 if id(coord) in seen_tied:
                     continue
                 seen_tied.add(id(coord))
-                cell = value[i] if plan.spec.shape else value
+                cell = value[i] if plan.spec.shape and not plan.single_row else value
+                if plan.single_row:  # an estimate with an exact zero must keep finite coordinates
+                    cell = jnp.maximum(cell, _SIMPLEX_FLOOR)
                 u = u.at[coord.start : coord.start + coord.size].set(coord.inverse(cell))
         return u
 
@@ -281,7 +298,8 @@ class ParamManager:
                 continue
             assert plan.spec.prior is not None
             value = theta[plan.spec.name]
-            selected = value[jnp.asarray(plan.prior_states)] if plan.spec.shape else value
+            rows = plan.spec.shape and not plan.single_row
+            selected = value[jnp.asarray(plan.prior_states)] if rows else value
             total = total + plan.spec.prior.log_prob(selected)
         return total
 
@@ -290,7 +308,7 @@ class ParamManager:
         theta0: Params = {}
         for plan in self._plans:
             spec = plan.spec
-            if spec.shape:
+            if spec.shape and not plan.single_row:
                 cells = []
                 for i in range(plan.n0):
                     if plan.state_modes[i] == _FIXED:

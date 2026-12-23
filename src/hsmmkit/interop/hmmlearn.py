@@ -90,6 +90,7 @@ def from_hmmlearn(model: Any) -> tuple[ProjectConfig, Params]:  # noqa: ANN401
     kind = type(model).__name__
     _require(model, "startprob_", "transmat_")
     start = np.asarray(model.startprob_, dtype=np.float64)
+    start = start / start.sum()  # hmmlearn tolerates sums slightly off 1; the engines do not (ST-79)
     trans = np.asarray(model.transmat_, dtype=np.float64)
     n = start.shape[0]
     theta_emission: dict[str, Any] = {}

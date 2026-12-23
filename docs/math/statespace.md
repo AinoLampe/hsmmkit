@@ -42,7 +42,9 @@ from `s`. `StateSpace` adds:
 `initial_log_rho(spec, space, theta, nominal_dt) -> (S,)` is `-inf` everywhere except `phase == 1` states:
 `uniform` puts equal mass `1 / S_phase1` there; `free` scatters the `initial.logits` spec's constrained
 `simplex_ref` values (already probabilities, not raw logits, by the time `ParamManager` hands them to
-`theta`) onto the same support. `stationary` (E4-T02b) is the stationary distribution of
+`theta`) onto the same support. The shared law is one simplex row with `n1 - 1` free coordinates (a 1-D
+`simplex_ref` spec, ST-79), with one row per group under `per_group`; concrete values that do not sum to 1 are
+rejected. `stationary` (E4-T02b) is the stationary distribution of
 `A_bar = transition_fn(theta, z=0, nominal_dt)`, spanning every state (not just `phase == 1` — the chain
 starts "already running"). It is computed exactly by the linear solve
 `pi (I - A_bar + 1 1^T) = 1^T` (`statespace.builders.stationary_distribution`, ST-67), which is

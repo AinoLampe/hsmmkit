@@ -10,6 +10,7 @@ import warnings
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -17,7 +18,7 @@ from hsmmkit.model.params import Params
 from hsmmkit.model.transition import MemoryLayout, build_memory_layout
 from hsmmkit.statespace.index import StateIndex, StateSpace
 from hsmmkit.statespace.transitions import make_transition_fn
-from hsmmkit.utils.errors import ConfigError
+from hsmmkit.utils.errors import ConfigError, NumericalError
 from hsmmkit.utils.typing import Array
 
 if TYPE_CHECKING:
@@ -251,6 +252,22 @@ def _safe_log(p: Array) -> Array:
     return jnp.where(pos, jnp.log(jnp.where(pos, p, 1.0)), -jnp.inf)
 
 
+def check_initial_law(probs: Array) -> None:
+    """Reject an initial law (one row, or one row per group) that does not sum to 1 (ST-79).
+
+    Checked on concrete values only: inside `jit` / `grad` the values are traced (the estimators keep them
+    normalized; VB's E-step deliberately passes sub-normalized expected log-weights).
+
+    Raises:
+        NumericalError: a row sum off by more than `1e-10`.
+    """
+    if isinstance(probs, jax.core.Tracer):
+        return
+    total = np.sum(np.asarray(probs), axis=-1)
+    if np.any(np.abs(total - 1.0) > 1e-10):
+        raise NumericalError(f"the initial law sums to {total}, not 1", path="initial.logits")
+
+
 def initial_log_rho(spec: ModelSpec, space: StateSpace, theta: Params, nominal_dt: float = 1.0) -> Array:
     """`(S,)` initial log-probabilities.
 
@@ -267,8 +284,9 @@ def initial_log_rho(spec: ModelSpec, space: StateSpace, theta: Params, nominal_d
         return log_p.at[phase1_idx].set(-jnp.log(n_phase1))
     if spec.initial == "free":
         probs = theta["initial.logits"]  # (S_phase1,), already the constrained simplex values
+        check_initial_law(probs)
         log_p = jnp.full((s,), -jnp.inf)
-        return log_p.at[phase1_idx].set(jnp.log(probs))
+        return log_p.at[phase1_idx].set(_safe_log(probs))
     if spec.initial == "stationary":
         # "z = 0" semantics: a zero-valued covariate vector of whatever width theta implies (not
         # `None`, which the covariate-logit path treats as "no covariates configured" and errors

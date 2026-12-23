@@ -45,6 +45,8 @@ __all__ = ["check_gibbs_supported", "run_gibbs"]
 
 def check_gibbs_supported(spec: ModelSpec, pb: PaddedBatch) -> None:
     """Raise `ConfigError` unless every component is conjugate (the list names the others)."""
+    if spec.initial != "uniform":  # the sweep does not sample the initial law
+        raise ConfigError("sampler 'gibbs' supports initial_state: uniform only", path="model.initial_state")
     treat = check_vb_supported(spec, pb)
     point = [name for name, kind in treat.table().items() if kind == "point"]
     if point:

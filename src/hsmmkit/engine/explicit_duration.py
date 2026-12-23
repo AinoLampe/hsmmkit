@@ -38,7 +38,7 @@ from hsmmkit.engine.constraints import boundary_code, check_feasible, explicit_c
 from hsmmkit.engine.expanded_hmm import _check_finite, _check_posterior, _regime_log_emis, _safe_logsumexp
 from hsmmkit.model.duration.base import residual_log_pmf
 from hsmmkit.model.transition import build_memory_layout
-from hsmmkit.statespace.builders import stationary_distribution
+from hsmmkit.statespace.builders import _safe_log, check_initial_law, stationary_distribution
 from hsmmkit.statespace.index import StateIndex
 from hsmmkit.utils.clock import is_irregular
 from hsmmkit.utils.errors import ConfigError, NumericalError
@@ -151,7 +151,8 @@ def _log_rho(spec: ModelSpec, theta: Params, log_pmf0: Array | None = None) -> A
     if spec.initial == "uniform":
         return jnp.full((spec.n_states,), -jnp.log(spec.n_states))
     if spec.initial == "free":
-        return jnp.log(theta["initial.logits"])
+        check_initial_law(theta["initial.logits"])
+        return _safe_log(theta["initial.logits"])
     raise ConfigError(
         "the explicit-duration engine supports initial in {'uniform', 'free'}", path="model.initial_state"
     )
