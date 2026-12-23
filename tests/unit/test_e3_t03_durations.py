@@ -134,16 +134,16 @@ def test_e3_t03_steps_clock_advance_prob_and_mean_sojourn() -> None:
 
 
 def test_e3_t03_init_mean_sojourn_steps_geometric_bitwise() -> None:
-    """`init_mean_sojourn_steps=[20]` with `r=1` yields `lambda=0.05` (bitwise, `nominal_dt=1`)."""
+    """`init_mean_sojourn_steps=[20]` with `r=1`: `a = 1/20`, so `lambda = -log(1 - 1/20)` (ST-80)."""
     theta0 = GEO.init_from_mean_sojourn(jnp.asarray([20.0]), nominal_dt=1.0)
-    assert float(theta0["duration.rate"][0]) == 0.05
+    assert float(theta0["duration.rate"][0]) == pytest.approx(-np.log1p(-1.0 / 20.0), rel=1e-15)
 
 
 def test_e3_t03_init_mean_sojourn_steps_negbin() -> None:
-    """`NegBinDuration.init_from_mean_sojourn` uses `r_i / (mean_steps_i * nominal_dt)`."""
+    """`NegBinDuration.init_from_mean_sojourn` inverts `a_i = r_i / mean_steps_i` (ST-80)."""
     nb = NegBinDuration(r=(3,))
     theta0 = nb.init_from_mean_sojourn(jnp.asarray([60.0]), nominal_dt=1.0)
-    assert float(theta0["duration.rate"][0]) == pytest.approx(3.0 / 60.0)
+    assert float(theta0["duration.rate"][0]) == pytest.approx(-np.log1p(-3.0 / 60.0))
 
 
 # --- covariate-adjusted log_pmf/mean_sojourn (z_entry path) ---------------------------------------

@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from hsmmkit.config.schema import parse_project_config
+from hsmmkit.estimation.init import _reachable
 from hsmmkit.model.build import BuildInputs, build_model_spec_from
 from hsmmkit.model.duration.geometric import GeometricDuration
 from hsmmkit.model.duration.negbin import NegBinDuration
@@ -148,3 +149,21 @@ def test_st80_init_consistent_across_engines(tmp_path: Path) -> None:
             means.append(pmf @ np.arange(1, 601))
     np.testing.assert_allclose(means[0], [3.0, 25.0], rtol=1e-10)
     np.testing.assert_allclose(means[1], means[0], rtol=1e-10)
+
+
+def test_st80_data_driven_means_stay_above_the_minimum(tmp_path: Path) -> None:
+    """Short data runs must not start at the clamped (flat) rate."""
+    block = {"family": "negbin", "r": [2, 3], "params": {"rate": {"mode": "free"}}}
+    _, spec, _ = _build(tmp_path, block)
+    got = _reachable(spec, np.array([1.0, 30.0]))
+    np.testing.assert_allclose(np.asarray(got), [2.5, 30.0])
+
+
+def test_st80_clamped_state_does_not_move_the_prior_center(tmp_path: Path) -> None:
+    """The lognormal prior is centred on reachable rates."""
+    rate = {"mode": "free", "init_mean_sojourn_steps": [2.0, 30.0], "prior": {"type": "lognormal"}}
+    with pytest.warns(UserWarning, match="model.duration"):
+        _, spec, _ = _build(tmp_path, {"family": "negbin", "r": [2, 3], "params": {"rate": rate}})
+    prior = next(p.prior for p in spec.param_specs if p.name == "duration.rate")
+    expected = np.mean(np.log(-np.log1p(-np.array([2.0 / 2.5, 3.0 / 30.0]))))
+    assert prior.mean_log == pytest.approx(expected)
