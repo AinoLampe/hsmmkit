@@ -42,6 +42,7 @@ from hsmmkit.statespace.builders import stationary_distribution
 from hsmmkit.statespace.index import StateIndex
 from hsmmkit.utils.clock import is_irregular
 from hsmmkit.utils.errors import ConfigError, NumericalError
+from hsmmkit.utils.logspace import reverse_log_cumsum
 from hsmmkit.utils.typing import Array
 
 if TYPE_CHECKING:
@@ -76,7 +77,7 @@ def _logaddexp(a: Array, b: Array) -> Array:
 
 def _log_survival(log_pmf: Array) -> Array:
     """`log P(d >= e)` at `[..., j, e-1]`: reverse cumulative `logsumexp` over the duration axis."""
-    return jax.lax.cumlogsumexp(log_pmf, axis=log_pmf.ndim - 1, reverse=True)
+    return reverse_log_cumsum(log_pmf, axis=log_pmf.ndim - 1)
 
 
 def _log_jump(spec: ModelSpec, space: StateSpace, theta: Params, data: PreparedDataset) -> Array:
@@ -366,7 +367,7 @@ def _chunk(
     h_gather = h_ext[sc[:, None] + jnp.arange(1, d_max + 1)[None, :]]  # (span, D, N)
     closed = inner[sc][:, :, None] - cum[sc][:, :, None] + lp_s + jnp.swapaxes(h_gather, 1, 2)
     final = (inner[sc] + term[sc])[:, :, None]
-    weight = _logaddexp(jax.lax.cumlogsumexp(closed, axis=2, reverse=True), final)  # (span, N, D)
+    weight = _logaddexp(reverse_log_cumsum(closed, axis=2), final)  # (span, N, D)
     weight = jnp.where(in_range, weight, _NEG_INF)
     alpha_part = jnp.where(in_range, g[sc][:, :, None] + surv_s, _NEG_INF)
 

@@ -20,7 +20,6 @@ import dataclasses
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -28,6 +27,7 @@ from hsmmkit.engine.base import Posterior
 from hsmmkit.engine.expanded_hmm import ExpandedHMMEngine
 from hsmmkit.statespace.builders import build_explicit
 from hsmmkit.utils.errors import ConfigError, NumericalError
+from hsmmkit.utils.logspace import reverse_log_cumsum
 from hsmmkit.utils.typing import Array
 
 if TYPE_CHECKING:
@@ -59,7 +59,7 @@ def dd_space(spec: ModelSpec) -> StateSpace:
     ) -> tuple[Array, Array]:
         del z_d_t
         lp = jnp.asarray(spec.duration.log_pmf(theta, d_max, dt_t, None))  # type: ignore[arg-type]  # (N, D)
-        log_surv = jax.lax.cumlogsumexp(lp, axis=1, reverse=True)
+        log_surv = reverse_log_cumsum(lp, axis=1)
         finite = log_surv > -jnp.inf
         hazard = jnp.where(finite, jnp.exp(lp - jnp.where(finite, log_surv, 0.0)), 1.0)
         hazard = hazard.at[:, d_max - 1].set(1.0)  # (N, D)

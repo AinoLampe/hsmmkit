@@ -45,6 +45,19 @@ $$
 where $w$ are the closed-segment weights, $w_T$ the final-segment weight and $\ell$ the log-likelihood.
 Suffix sums over $d$ are a reverse `cumlogsumexp`: $O(T N D_{\max})$ in total.
 
+### Gradients
+
+Every reverse cumulative sum over $d$ goes through `hsmmkit.utils.logspace.reverse_log_cumsum`: the values are
+those of `jax.lax.cumlogsumexp`, but the derivative is its own recursion, with
+$o_k = \log(e^{x_k} + e^{o_{k+1}})$,
+
+$$
+\dot o_k = e^{x_k - o_k}\,\dot x_k + e^{o_{k+1} - o_k}\,\dot o_{k+1}
+$$
+
+and a zero weight for a `-inf` term. JAX's own derivative is NaN at every position once two inputs are `-inf`
+(shifted NB with $r \ge 3$, absorbing regimes, masked segments).
+
 ## Augmented state
 
 State $s = j D_{\max} + (e - 1)$ (`statespace.builders.build_explicit`). The `Posterior` fields are
