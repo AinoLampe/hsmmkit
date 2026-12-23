@@ -286,7 +286,7 @@ def initial_log_rho(spec: ModelSpec, space: StateSpace, theta: Params, nominal_d
         probs = theta["initial.logits"]  # (S_phase1,), already the constrained simplex values
         check_initial_law(probs)
         log_p = jnp.full((s,), -jnp.inf)
-        return log_p.at[phase1_idx].set(jnp.log(probs))
+        return log_p.at[phase1_idx].set(_safe_log(probs))
     if spec.initial == "stationary":
         # "z = 0" semantics: a zero-valued covariate vector of whatever width theta implies (not
         # `None`, which the covariate-logit path treats as "no covariates configured" and errors
