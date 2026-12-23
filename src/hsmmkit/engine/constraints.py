@@ -26,6 +26,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from hsmmkit.utils.errors import ConstraintError
+from hsmmkit.utils.logspace import reverse_log_cumsum
 from hsmmkit.utils.typing import Array
 
 if TYPE_CHECKING:
@@ -114,7 +115,7 @@ def explicit_constrain(
             starts[:, None] + ds[None, :]
         ]  # a segment ending at s+d-1 meets a no-switch step
         ok = ok & ~ends_before_stay[:, None, :]
-    surv = jax.lax.cumlogsumexp(table, axis=2, reverse=True)
+    surv = reverse_log_cumsum(table, axis=2)
     return jnp.where(ok, table, _NEG_INF), term_ok, jnp.where(reach, surv, _NEG_INF)
 
 

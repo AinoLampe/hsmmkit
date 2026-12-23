@@ -72,6 +72,7 @@ from hsmmkit.model.params.manager import ParamManager
 from hsmmkit.plugins import REGISTRY, provenance_of
 from hsmmkit.statespace.builders import build_explicit
 from hsmmkit.utils.errors import ConfigError, NumericalError
+from hsmmkit.utils.logspace import reverse_log_cumsum
 from hsmmkit.utils.typing import Array
 
 if TYPE_CHECKING:
@@ -183,7 +184,7 @@ def _q_member(
     d_max = int(stats.eta.shape[-1])
     if not entry:
         lp = family.log_pmf(th, d_max, pb.nominal_dt, None)
-        surv = jax.lax.cumlogsumexp(lp, axis=lp.ndim - 1, reverse=True)  # log S(d) = log P(D >= d)
+        surv = reverse_log_cumsum(lp, axis=lp.ndim - 1)  # log S(d) = log P(D >= d)
         eta = jnp.where(mask[rows, None], stats.eta[rows], 0.0)
         w = jnp.where(mask[rows, None], stats.eta_censored[rows] + stats.eta_first[rows], 0.0)
         n_first = jnp.where(mask[rows], jnp.sum(stats.eta_first[rows], axis=-1), 0.0)
@@ -196,7 +197,7 @@ def _q_member(
     z = pb.cov_duration.reshape(b * t, -1)
     own = slice(None) if rows != slice(None) else rows  # a per-state member's pmf has its own regime only
     lp = family.log_pmf(th, d_max, pb.nominal_dt, z).reshape(b, t, -1, d_max)[:, :, own]
-    surv = jax.lax.cumlogsumexp(lp, axis=lp.ndim - 1, reverse=True)
+    surv = reverse_log_cumsum(lp, axis=lp.ndim - 1)
     m = mask[rows]
     eta = jnp.where(m[None, None, :, None], stats.eta_entry[:, :, rows], 0.0)
     q = jnp.sum(jnp.where(eta > 0, eta * lp, 0.0))

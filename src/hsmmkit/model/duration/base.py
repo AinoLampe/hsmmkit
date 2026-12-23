@@ -17,6 +17,7 @@ import numpy as np
 from hsmmkit.model.params import DEFAULT_COEF_PRIOR, DirichletPrior, LogNormalPrior, NormalPrior, Prior
 from hsmmkit.model.params.spec import Mode, ParamSpec
 from hsmmkit.utils.errors import ConfigError
+from hsmmkit.utils.logspace import reverse_log_cumsum
 from hsmmkit.utils.typing import Array
 
 if TYPE_CHECKING:
@@ -71,7 +72,7 @@ def residual_log_pmf(log_pmf: Array) -> Array:
     `(..., D_max)` (rows already truncated and renormalized), the result has the same shape and each row sums
     to 1 (`sum_d S(d - 1) = E[d]`). It is the pmf of the time left in a segment already running at `t = 1`.
     """
-    log_surv = jax.lax.cumlogsumexp(log_pmf, axis=log_pmf.ndim - 1, reverse=True)  # log P(duration >= d)
+    log_surv = reverse_log_cumsum(log_pmf, axis=log_pmf.ndim - 1)  # log P(duration >= d)
     log_mean = jax.scipy.special.logsumexp(log_surv, axis=-1, keepdims=True)  # log E[d]
     return log_surv - log_mean
 
