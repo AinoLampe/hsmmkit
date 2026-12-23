@@ -31,8 +31,9 @@ $$
 `calendar` clock (or an application's year-based clock), per step under `steps` (`\Delta_t \equiv 1`) — no code branches on the clock
 name (CLAUDE.md §3.2). `mean_sojourn(theta, nominal_dt)` reports `E[d] \cdot \text{nominal\_dt}` (renamed
 from `mean_sojourn_years`, Part II §15.7/CLAUDE.md §3.1), and `init_from_mean_sojourn(mean_steps,
-nominal_dt)` inverts it to a rate: `\lambda_i = r_i / (m_i \cdot \text{nominal\_dt})` (`r_i = 1` for
-geometric). `init_mean_sojourn_days` needs a clock-aware days-to-steps conversion that only
+nominal_dt)` sets the rate `\lambda_i = r_i / (m_i \cdot \text{nominal\_dt})` (`r_i = 1` for
+geometric). This is not an exact inverse: the continuous phase mean is `m_i` steps, but each phase advances
+with probability `1 - e^{-\lambda_i \Delta}` per step, so `mean_sojourn` is about `m_i + r_i/2` steps. `init_mean_sojourn_days` needs a clock-aware days-to-steps conversion that only
 `model/build.py` has (CLAUDE.md §3.3); `DurationFamily.from_config` accepts `init_mean_sojourn_steps`
 directly and rejects `init_mean_sojourn_days` with a `ConfigError` pointing at that boundary.
 
@@ -55,9 +56,9 @@ phase families (per year under `calendar`, per step under `steps`).
 | Family | Parameters | Mean sojourn (clock units) | Entry-time link |
 |---|---|---|---|
 | `poisson` | `duration.kappa (N,)` | `\Delta + \kappa` (`d = 1 + \text{Poisson}(\kappa/\Delta)`) | `\log \kappa` |
-| `gamma` | `duration.shape`, `duration.scale (N,)` | `\text{shape} \cdot \text{scale}` | `\log \text{scale}` |
-| `weibull` | `duration.shape`, `duration.scale (N,)` | `\text{scale}\,\Gamma(1 + 1/\text{shape})` | `\log \text{scale}` |
-| `lognormal` | `duration.mu_log`, `duration.sd_log (N,)` | `\exp(\mu + \sigma^2/2)` | `\mu_{\log}` |
+| `gamma` | `duration.shape`, `duration.scale (N,)` | `\Delta\,E[d]`, `E[x] = \text{shape} \cdot \text{scale}` | `\log \text{scale}` |
+| `weibull` | `duration.shape`, `duration.scale (N,)` | `\Delta\,E[d]`, `E[x] = \text{scale}\,\Gamma(1 + 1/\text{shape})` | `\log \text{scale}` |
+| `lognormal` | `duration.mu_log`, `duration.sd_log (N,)` | `\Delta\,E[d]`, `E[x] = \exp(\mu + \sigma^2/2)` | `\mu_{\log}` |
 | `nonparametric` | `duration.logits (N, D_max)`, domain `pmf` | `\Delta \sum_d d\,p(d)` | none |
 
 The link is `c_i^\top z_{\text{entry}}` with `duration.c (N, K_d)`: `log_pmf(theta, d_max, nominal_dt, z_entry)`
@@ -65,9 +66,17 @@ returns `(N, D_max)` for a `(K_d,)` entry value and `(T, N, D_max)` for `(T, K_d
 the constrained simplex values, so `duration.logits` already holds probabilities (`log_pmf` is their log).
 Grid cells whose probability underflows are floored at `10^{-300}` so `log` and its gradient stay finite.
 
-`init_from_mean_sojourn(mean_steps, nominal_dt)` uses `mean = \text{mean\_steps} \cdot \Delta`: gamma
-`shape = 2`, `scale = \text{mean}/2`; weibull `shape = 1.5`, `scale = \text{mean}/\Gamma(1 + 1/1.5)`; lognormal
-`\sigma = 0.5`, `\mu = \log \text{mean} - \sigma^2/2`; poisson `\kappa = (\text{mean\_steps} - 1)\Delta`;
+**Mean of a discretized law (ST-70).** For the continuous families the sojourn is `d = \lceil x/\Delta \rceil`,
+so `E[d] = \sum_{k \ge 0} P(x > k\Delta)`, about half a step more than `E[x]/\Delta` (a gamma with
+`E[x] = 3` steps has `E[d] = 3.5`). `mean_sojourn` reports `\Delta\,E[d]`, the untruncated mean of the pmf the
+engine uses (before the `D_max` truncation):
+the first 2048 survival terms are summed and the rest is the Euler-Maclaurin remainder
+`\int_K^\infty S + S(K)/2` with the closed-form excess mean `E[(x - a)^+]` of each law.
+
+`init_from_mean_sojourn(mean_steps, nominal_dt)` fixes the shape (gamma `shape = 2`, weibull `shape = 1.5`,
+lognormal `\sigma = 0.5`) and chooses the scale so that the **discretized** mean `E[d]` is `mean_steps` (start
+from `E[x] = (\text{mean\_steps} - 1/2)\Delta`, then multiplicative corrections; means below 1.05 steps are raised
+to it, as `d \ge 1`); poisson `\kappa = (\text{mean\_steps} - 1)\Delta`;
 nonparametric a geometric pmf with that mean. In config, `init_mean_sojourn_steps` goes on the family's
 primary parameter (`scale`, `mu_log`, `kappa`, `logits`).
 

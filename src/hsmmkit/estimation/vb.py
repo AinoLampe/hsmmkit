@@ -330,7 +330,7 @@ class _Context:
         ]
 
     def _log_prior_point(self, point: Params) -> Array:
-        """`log p(theta)` of the point blocks (what ECM maximizes with `use_priors`; no `log|J|`, ST-66)."""
+        """`log p(theta)` of the point blocks, as ECM maximizes it (block priors and extras; no `log|J|`)."""
         total = jnp.zeros(())
         for prefix in self._point_prefixes():
             specs = tuple(s for s in self.spec.param_specs if s.name.startswith(prefix))
@@ -339,7 +339,11 @@ class _Context:
             manager = ParamManager(specs)
             if manager.n_free == 0:
                 continue
-            total = total + manager.log_prior(point)
+            total = (
+                total
+                + manager.log_prior(point)
+                + ecm._block_prior_extra(point, self.spec, prefix, self.space)
+            )
         return total
 
     def _ecm(self, point: Params, stats: ExpandedEStats, pb: PaddedBatch) -> Params:
@@ -353,7 +357,7 @@ class _Context:
                 q_fn = partial(ecm.q_duration, spec=spec, pb=pb, stats=stats)
             else:
                 q_fn = partial(ecm.q_transition, spec=spec, space=self.space, pb=pb, stats=stats)
-            out = ecm.ecm_block(out, spec, prefix, q_fn, use_priors=True, inner_iter=5)
+            out = ecm.ecm_block(out, spec, prefix, q_fn, use_priors=True, inner_iter=5, space=self.space)
         return out
 
     def _init(self, theta0: Params, pb: PaddedBatch) -> dict[str, Any]:
@@ -485,7 +489,8 @@ class VBEstimator(EMEstimator):
         if spec.engine != "expanded":
             raise ConfigError("VB supports the expanded engine only", path="model.engine")
 
-    def _plan(self, spec: ModelSpec, pb: PaddedBatch) -> Plan:
+    def _plan(self, spec: ModelSpec, pb: PaddedBatch, use_priors: bool = False) -> Plan:
+        del use_priors  # VB always carries its priors (the ELBO ranks the runs)
         treat = check_vb_supported(spec, pb)
         return tuple((name, kind) for name, kind in treat.table().items())
 

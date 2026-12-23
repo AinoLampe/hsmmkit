@@ -38,7 +38,7 @@ then failed (absorbing). The tutorial
    state, MAP) and checks that the event rates (1, 4 and 12 per day) are recovered within 15 %;
 2. computes the **expected remaining duration** of a unit's current state from the elapsed-time posterior and the
    sojourn pmf, for the units still running at day 70;
-3. computes mid-distribution **pseudo-residuals** (the explicit engine's one-step predictive regime distribution
+3. computes randomized-PIT **pseudo-residuals** (the explicit engine's one-step predictive regime distribution
    is used);
 4. estimates **bootstrap standard errors** of the log-rates by parametric simulation from the explicit model.
 

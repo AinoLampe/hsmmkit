@@ -19,13 +19,15 @@ def pit(
     series: int = 0,
     bins: int = 20,
     sequence: int = 0,
+    seed: int = 0,
 ) -> Any:  # noqa: ANN401
     """PIT histogram with the 95 % uniform band.
 
     `fit_or_post` is a `ResidualResult` (its `u`), a `FitResult` together with `data=` (the residuals are
-    computed), or an array of `u` values.
+    computed with `seed`: pass the report's `project.seed` to plot the reported randomized PIT of a discrete
+    model), or an array of `u` values.
     """
-    u = _pit_values(pick(fit_or_post, sequence), pick(data, sequence), series)
+    u = _pit_values(pick(fit_or_post, sequence), pick(data, sequence), series, seed)
     axes = get_ax(ax)
     axes.hist(u, bins=bins, range=(0.0, 1.0), density=True, color=PALETTE[0], alpha=0.8)
     n = max(u.size, 1)
@@ -38,7 +40,7 @@ def pit(
     return axes
 
 
-def _pit_values(obj: Any, data: Any, series: int) -> np.ndarray:  # noqa: ANN401
+def _pit_values(obj: Any, data: Any, series: int, seed: int = 0) -> np.ndarray:  # noqa: ANN401
     if hasattr(obj, "u") and hasattr(obj, "residuals"):
         u = np.asarray(obj.u)[:, series]
     elif hasattr(obj, "spec") and hasattr(obj, "params"):
@@ -46,7 +48,7 @@ def _pit_values(obj: Any, data: Any, series: int) -> np.ndarray:  # noqa: ANN401
             raise ValueError("a FitResult needs `data=` to compute its pseudo-residuals")
         from hsmmkit.selection.pseudo_residuals import pseudo_residuals
 
-        u = np.asarray(pseudo_residuals(obj, data).u)[:, series]
+        u = np.asarray(pseudo_residuals(obj, data, seed=seed).u)[:, series]
     else:
         u = np.asarray(obj, dtype=float).reshape(-1)
     return u[np.isfinite(u)]
@@ -145,11 +147,13 @@ def panel(
     *,
     data: Any | None = None,  # noqa: ANN401
     sequence: int = 0,
+    seed: int = 0,
 ) -> Any:  # noqa: ANN401
     """A 2x2 figure: regime probabilities, restarts, trace and QQ (PIT when no residuals are given).
 
     Returns the `Figure` (the documented exception to the `Axes` rule). `residuals` is a `ResidualResult`;
-    without it the QQ/PIT cells are filled from `data=` when given and otherwise show a note.
+    without it the QQ/PIT cells are filled from `data=` when given (residuals with `seed`) and otherwise
+    show a note.
     """
     from hsmmkit.plot.regimes import probabilities
 
@@ -163,7 +167,7 @@ def panel(
     if res is None and data is not None:
         from hsmmkit.selection.pseudo_residuals import pseudo_residuals
 
-        res = pseudo_residuals(fit, data)
+        res = pseudo_residuals(fit, data, seed=seed)
     if res is None:
         axs[1, 1].text(
             0.5, 0.5, "no residuals given", ha="center", va="center", transform=axs[1, 1].transAxes

@@ -171,3 +171,5 @@ nav:
       - "0026 Online EM": adr/0026-online-em.md
       - "0027 HDP-HSMM spike": adr/0027-hdp-hsmm.md
       - "0028 MAP objective without Jacobian": adr/0028-map-objective-without-jacobian.md
+      - "0029 Restart dispersion in nats": adr/0029-restart-dispersion-in-nats.md
+      - "0030 Randomized PIT for discrete supports": adr/0030-randomized-pit-for-discrete-supports.md

@@ -10,7 +10,10 @@ jump counts
 * **durations**: nonparametric pmfs by the censored maximizer (below); geometric durations in closed form
   `a = n / (n + sum (d - 1) (eta + eta_first + eta_censored))`, `rate = -log(1 - a) / dt`; every other
   family (and each member of a per-state mix) by weighted maximum likelihood with damped Newton steps;
-* **initial distribution**: `free` -> `rho ~ rho_post`.
+* **initial distribution**: `free` -> `rho ~ rho_post` (+ Dirichlet pseudo-counts under `use_priors`).
+
+Under `use_priors` the monitored objective is the log-posterior; a prior the closed-form jump or nonparametric
+updates cannot honour (anything but a Dirichlet on the whole spec) is refused (ST-72).
 
 **Censored nonparametric pmf.** With `S(d) = sum_{d' >= d} p(d')` the expected complete-data objective is
 `Q(p) = sum_d c_d log p_d + sum_d w_d log S(d) - n_first log mu(p)`, where `c = eta + prior`, `w =
@@ -51,8 +54,11 @@ from hsmmkit.config.schema import EmCfg
 from hsmmkit.engine.estep_explicit import _estep_batch as _explicit_estep_batch
 from hsmmkit.engine.explicit_duration import ExplicitDurationEngine
 from hsmmkit.estimation import ecm
-from hsmmkit.estimation.em import MONOTONE_SLACK, EMEstimator, Plan
+from hsmmkit.estimation.em import MONOTONE_SLACK, EMEstimator, Plan, log_prior_of
 from hsmmkit.estimation.mstep import (
+    _block_specs,
+    _dirichlet_alpha,
+    _has_prior,
     _plain,
     apply_modes,
     block_plan,
@@ -136,10 +142,9 @@ def censored_pmf(p0: Array, c: Array, w: Array, n_first: Array) -> Array:
 
 
 def _dirichlet_extra(spec: ModelSpec, name: str, use_priors: bool) -> float:
-    for s in spec.param_specs:
-        if s.name == name and s.mode == "prior" and getattr(s.prior, "alpha", None) is not None:
-            return float(s.prior.alpha) - 1.0 if use_priors else 0.0  # type: ignore[union-attr]
-    return 0.0
+    """The Dirichlet pseudo-counts `alpha - 1` of `name` under MAP (0 without one)."""
+    alpha = _dirichlet_alpha(spec, name)
+    return alpha - 1.0 if (use_priors and alpha is not None) else 0.0
 
 
 def _members(spec: ModelSpec) -> list[tuple[Any, str, slice]]:
@@ -218,6 +223,9 @@ def _neg_member(
     value = _q_member(family, cand, stats, rows, keep_rows, pb, entry)
     if use_priors:
         value = value + manager.log_prior(cand)
+        extra = getattr(family, "log_prior_extra", None)  # as ECM's block prior (ST-72)
+        if extra is not None:
+            value = value + extra(cand)
     return -value
 
 
@@ -232,8 +240,9 @@ def duration_mstep(
     """New duration parameters: nonparametric pmf (censored maximizer), geometric closed form, else Newton.
 
     Every member (all regimes share one family, or one family per regime) is updated on its own rows of the
-    segment counts; the weighted-MLE objective of the Newton path is `_q_member` (+ prior and log-Jacobian
-    under `use_priors`).
+    segment counts; the objective of the Newton path is `_q_member` (+ `log p` under `use_priors`, no
+    log-Jacobian, ST-66). A geometric member with a configured prior takes the Newton path under
+    `use_priors` (its closed form has no prior term, ST-72).
     """
     out = dict(theta)
     topology = getattr(spec.transition, "topology", None)
@@ -256,7 +265,11 @@ def duration_mstep(
             p0 = out[key]
             new = jax.vmap(censored_pmf)(p0, c, w, n_first)
             out[key] = jnp.where(((total > 0) & keep_rows[rows])[:, None], new, p0)
-        elif type(family).__name__ == "GeometricDuration" and not entry:
+        elif (
+            type(family).__name__ == "GeometricDuration"
+            and not entry
+            and not (use_priors and _has_prior(_member_specs(spec, prefix)))  # a prior: Newton (ST-72)
+        ):
             eta, cens, first = stats.eta[rows], stats.eta_censored[rows], stats.eta_first[rows]
             d = jnp.arange(1, eta.shape[-1] + 1)
             n_done = jnp.sum(eta + first, axis=-1)
@@ -296,7 +309,13 @@ def gem_update(
     if emission_kind == "ecm":
         q = partial(ecm.q_emission, spec=spec, pb=pb, stats=view)  # type: ignore[arg-type]
         new = ecm.ecm_block(
-            dict(theta), spec, "emission.", lambda th: q(th), use_priors=use_priors, inner_iter=inner_iter
+            dict(theta),
+            spec,
+            "emission.",
+            lambda th: q(th),
+            use_priors=use_priors,
+            inner_iter=inner_iter,
+            space=space,
         )
     else:
         new = emission_mstep(spec, dict(theta), pb, view)  # type: ignore[arg-type]
@@ -304,6 +323,8 @@ def gem_update(
     new = transition_mstep(spec, space, new, view, use_priors)  # type: ignore[arg-type]
     if spec.initial == "free":
         rho = stats.rho_post
+        # MAP: the Dirichlet pseudo-counts of a configured prior (ST-72)
+        rho = jnp.maximum(rho + _dirichlet_extra(spec, "initial.logits", use_priors), 0.0)
         total = jnp.sum(rho, axis=-1, keepdims=True)
         probs = jnp.where(total > 0, rho / jnp.where(total > 0, total, 1.0), 1.0 / rho.shape[-1])
         new["initial.logits"] = jnp.reshape(probs, jnp.shape(theta["initial.logits"]))
@@ -339,6 +360,31 @@ def _gem_step(
 def _entry(spec: ModelSpec, pb: PaddedBatch) -> bool:
     """Whether the E-step keeps the per-start segment counts (entry-time duration covariates)."""
     return bool(pb.cov_duration.shape[-1] > 0 and getattr(spec.duration, "cov_idx", ()))
+
+
+def _check_gem_priors(spec: ModelSpec) -> None:
+    """MAP-GEM: refuse a prior that a closed-form GEM update would silently drop (ST-72).
+
+    The jump rows and nonparametric pmfs are updated in closed form, which honours a Dirichlet prior on
+    the whole spec (its pseudo-counts) and nothing else.
+
+    Raises:
+        ConfigError: another prior on the transition or on a nonparametric duration.
+    """
+    if _has_prior(_block_specs(spec, "transition."), except_dirichlet=("transition.pi_rows",)):
+        raise ConfigError(
+            "GEM supports only a Dirichlet prior on the jump probabilities (use method: em or map)",
+            path="model.transition.prior",
+        )
+    for family, prefix, _ in _members(spec):
+        if not isinstance(family, NonparametricDuration):
+            continue
+        own = tuple(s for s in spec.param_specs if s.name.startswith(prefix))
+        if _has_prior(own, except_dirichlet=(f"{prefix}logits",)):
+            raise ConfigError(
+                "GEM supports only a Dirichlet prior on a nonparametric duration pmf (use method: map)",
+                path="model.duration.prior",
+            )
 
 
 def check_gem_supported(spec: ModelSpec) -> None:
@@ -400,10 +446,14 @@ class GEMEstimator(EMEstimator):
     def _engine(self) -> Any:  # noqa: ANN401
         return ExplicitDurationEngine()
 
-    def _plan(self, spec: ModelSpec, pb: PaddedBatch) -> Plan:
-        emission = dict(block_plan(spec, pb))["emission"]
+    def _plan(self, spec: ModelSpec, pb: PaddedBatch, use_priors: bool = False) -> Plan:
+        if use_priors:
+            _check_gem_priors(spec)
+        emission = dict(block_plan(spec, pb, use_priors))["emission"]
         name = type(spec.duration).__name__
         kind = {"NonparametricDuration": "censored-pmf", "GeometricDuration": "geometric"}.get(name, "newton")
+        if kind == "geometric" and use_priors and _has_prior(_member_specs(spec, "duration.")):
+            kind = "newton"
         if name == "PerStateDuration":
             kind = "per-state mix"
         return (
@@ -430,6 +480,7 @@ class GEMEstimator(EMEstimator):
         entry = _entry(spec, pb)
         theta = dict(theta0)
         trace: list[float] = []
+        post: list[float] = []  # the monitored log-posterior (ST-72)
         converged = False
         n_iter = 0
         for n_iter in range(1, cfg.max_iter + 1):
@@ -439,13 +490,17 @@ class GEMEstimator(EMEstimator):
             ll = float(ll_array)
             if not np.isfinite(ll):
                 raise NumericalError("non-finite log-likelihood during GEM", path="loglik")
-            if check and trace and ll < trace[-1] - (MONOTONE_SLACK + 1e-13 * abs(trace[-1])):
+            lp = ll + log_prior_of(theta, spec, space, cfg.use_priors)
+            if not np.isfinite(lp):
+                raise NumericalError("non-finite log-posterior during GEM", path="log_prior")
+            if check and post and lp < post[-1] - (MONOTONE_SLACK + 1e-13 * abs(post[-1])):
                 raise NumericalError(
-                    f"GEM log-likelihood decreased: {trace[-1]!r} -> {ll!r} at iteration {n_iter}",
+                    f"GEM log-posterior decreased: {post[-1]!r} -> {lp!r} at iteration {n_iter}",
                     path="loglik",
                 )
             trace.append(ll)
-            if len(trace) > 1 and abs(ll - trace[-2]) <= cfg.tol_f * max(abs(ll), 1.0):
+            post.append(lp)
+            if len(post) > 1 and abs(lp - post[-2]) <= cfg.tol_f * max(abs(lp), 1.0):
                 converged = True
                 break
             theta = dict(new)

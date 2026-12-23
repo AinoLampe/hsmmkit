@@ -35,3 +35,5 @@ Part II, or raised during implementation) are added by the tickets that need the
 | [0026](0026-online-em.md) | Online EM: Cappé–Moulines recursion on the expanded engine, closed-form components, `kappa = 0.6` (accepted) |
 | [0027](0027-hdp-hsmm.md) | HDP-HSMM (weak limit): design spike, no-go before 0.5.0, go afterwards (accepted) |
 | [0028](0028-map-objective-without-jacobian.md) | The MAP objective has no change-of-variables term; only MCMC samples the density of `u` (accepted) |
+| [0029](0029-restart-dispersion-in-nats.md) | Restart dispersion is an absolute gap in nats, not a relative one (accepted) |
+| [0030](0030-randomized-pit-for-discrete-supports.md) | Randomized PIT for the pseudo-residuals and the fit-report PIT of discrete supports (accepted) |

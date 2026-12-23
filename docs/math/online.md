@@ -30,7 +30,11 @@ $$
 E[\text{remaining}] = \frac{\Delta}{a(t)} \sum_{c} P(\text{phase } c \mid i)\,(r_i - c + 1),
 $$
 
-for phase-type durations with `r_i` phases and advance probability `a(t)`.
+for phase-type durations with `r_i` phases and advance probability `a(t)`. It counts the steps the segment still
+occupies **including the current step `t`** (at a regime's entry it is the mean sojourn; the number of future steps
+after `t` is one less; geometric: `1/a`). `a(t)` is the per-state advance probability exactly as `A_t` uses it
+(`statespace.transitions.state_advance_prob`): an absorbing regime (E12-T03) has `a = 0` and an expected remaining
+duration of `+\infty`, so a remaining-duration rule never fires for it (ST-75).
 
 ## Recursive EM
 

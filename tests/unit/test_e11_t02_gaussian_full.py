@@ -173,15 +173,21 @@ def test_e11_t02_lkj_is_uniform_at_eta_one_and_matches_numerical_normalization()
 
 
 def test_e11_t02_priors_on_the_cholesky_parameter() -> None:
-    """`CholeskyDiagPrior` evaluates only the diagonal; `LkjPrior` depends on the correlation only."""
+    """`CholeskyDiagPrior` (deprecated) evaluates only the diagonal; `LkjPrior` depends on the correlation.
+
+    In `L` coordinates `LkjPrior` (flat scale) sees the scale only via `-sum_i (i-1) log s_i` (ST-76).
+    """
     packed = jnp.asarray([[2.0, 0.3, 1.5], [1.0, -0.2, 0.5]])
     base = LogNormalPrior(mean_log=0.0, sd=1.0)
-    got = CholeskyDiagPrior(base).log_prob(packed)
+    with pytest.deprecated_call():
+        diag_prior = CholeskyDiagPrior(base)
+    got = diag_prior.log_prob(packed)
     want = base.log_prob(jnp.asarray([2.0, 1.5, 1.0, 0.5]))
     assert float(got) == pytest.approx(float(want))
     scaled = packed * jnp.asarray([3.0, 3.0, 3.0])  # scaling L leaves the correlation unchanged
+    # M = 2, two factors: each row-2 std dev grows by 3, the Jacobian adds -log 3 per factor (ST-76)
     assert float(LkjPrior(eta=2.0).log_prob(scaled)) == pytest.approx(
-        float(LkjPrior(eta=2.0).log_prob(packed))
+        float(LkjPrior(eta=2.0).log_prob(packed)) - 2.0 * math.log(3.0)
     )
 
 

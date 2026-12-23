@@ -50,7 +50,7 @@ This fits the configuration with each estimator (same data, same seed) and write
 |---|---|
 | `estimator` | `map`, `em`, `gem`, `vb` or `mcmc` |
 | `loglik` | log-likelihood at the returned parameters |
-| `objective` / `elbo` | what the estimator optimizes (`-log_joint`, `-loglik`, `-ELBO`); `elbo` is set for VB only |
+| `objective` / `elbo` | what the estimator optimizes (`-log_joint` for MAP; `-loglik` for EM / GEM, `-(loglik + log p)` with `use_priors`; `-ELBO`); `elbo` is set for VB only |
 | `n_params`, `bic`, `icl` | free parameters and the information criteria (`icl` for a single sequence) |
 | `wall_s`, `n_iter`, `converged` | cost and convergence |
 | `max_abs_dtheta_vs_map` | largest parameter difference to the MAP fit (constrained scale) |

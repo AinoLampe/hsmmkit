@@ -11,9 +11,11 @@ $$
 \text{AIC} = 2p - 2\ell, \qquad \text{BIC} = p \log T - 2\ell, \qquad \text{ICL} = \text{BIC} + 2 H(\gamma)
 $$
 
-where `H(\gamma) = -\sum_t \sum_s \gamma_{t,s} \log \gamma_{t,s}` is the entropy of the smoothed posterior over the
-expanded states `s`: ICL penalizes models whose regimes overlap. All three are computed by `decode` and by the
-`aic`, `bic`, `icl` backtest metrics (lower is better). The number of regimes and the phase counts `r_i` are
+where `H(\gamma) = -\sum_t \sum_i \gamma_{t,i} \log \gamma_{t,i}` is the entropy of the smoothed posterior over the
+regimes `i` (the phases of the expanded engine and the elapsed times of the explicit engine are summed out first:
+they belong to the duration representation, not to the classification): ICL penalizes models whose regimes overlap,
+and it is the same for both engines and for any phase count when the regime posterior is the same. All three are
+computed by `decode` and by the `aic`, `bic`, `icl` backtest metrics (lower is better). The number of regimes and the phase counts `r_i` are
 hyperparameters, chosen by these criteria and by the out-of-sample scores, not by gradient.
 
 ## Out-of-sample criteria
@@ -27,11 +29,11 @@ snapshot.
 | Diagnostic | Meaning | Automatic warning |
 |---|---|---|
 | `regime_occupancy` | mean smoothed probability per regime | a regime below 2 %: misspecified fixed parameters or too many states |
-| `posterior_mean_duration`, `_ratio` | mean Viterbi segment length per regime, and its ratio to the fitted mean sojourn (in steps) | none (reported) |
+| `posterior_mean_duration`, `_ratio` | mean sojourn per regime on the Viterbi path (steps in the regime / completed sojourns; the right-censored last segment adds steps but no sojourn), and its ratio to the fitted untruncated mean sojourn (in steps) | `None` and a warning for a regime with fewer than 3 completed sojourns |
 | `pit_hist`, `pit_ks_statistic`, `pit_ks_pvalue` | histogram and KS test of the one-step probability integral transform, uniform when calibrated | none (reported) |
 | `ljung_box` | autocorrelation of the normal-score PIT residuals at lags 10 and 20 | none (reported) |
 | `ordering_check`, `label_switching_risk` | the `sigma` ordering holds; risk if it does not and no identifiability guard is configured | none (reported) |
-| `restart_dispersion` | relative gap between the two best restart objectives | gap above 1 %: likely multimodality |
+| `restart_dispersion` | absolute gap (nats) between the two best restart objectives | gap above 2 nats: likely multimodality (ADR-0029) |
 | `timings` | wall time in total and per restart | none |
 
 Hessian standard errors (`estimation.std_errors`, in `u`, mapped to `\theta` by the delta method) are separate
@@ -54,8 +56,11 @@ models (a regime that disappears is on the boundary of the parameter space), whi
 
 **Pseudo-residuals.** With the one-step predictive distribution `F_t(y) = \sum_i P(z_t = i \mid y_{1:t-1}) F_{t,i}(y)`
 the residuals `r_t = \Phi^{-1}(F_t(y_t))` are standard normal under a correct model; discrete data use the
-mid-distribution value `\tfrac12(F_t(y_t) + F_t(y_t - 1))`, and a full-covariance Gaussian uses the Rosenblatt
-transform. Shapiro-Wilk and Ljung-Box tests summarize them.
+randomized PIT `u_t = F_t(y_t - 1) + V_t (F_t(y_t) - F_t(y_t - 1))` with `V_t \sim U(0, 1)` i.i.d. (Dunn & Smyth 1996;
+Brockwell 2007; seeded, ST-77, ADR-0030), which is exactly `U(0, 1)` at the true parameters (the mid-distribution
+value `\tfrac12(F_t(y_t) + F_t(y_t - 1))` is under-dispersed and only returned for plots), a full-covariance Gaussian
+uses the Rosenblatt transform, and a block product gets per-column marginal residuals. Shapiro-Wilk and Ljung-Box
+tests summarize them; the fit report's PIT/KS diagnostic uses the same randomized PIT.
 
 **Posterior predictive checks.** A statistic `T(y)` (`acf_abs`, `sojourn_mean`, `kurtosis`, or a registered one) is
 compared with its distribution over datasets simulated from the fit; the p-value is the share of replicates at

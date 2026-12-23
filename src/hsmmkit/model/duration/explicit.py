@@ -38,6 +38,14 @@ if TYPE_CHECKING:
 _TINY = 1e-300
 D_MAX_TAIL_TOLERANCE = 1e-6
 D_MAX_SOJOURN_MULTIPLIER = 2.0
+# Terms of the survival sum of the discretized mean (ST-70); the rest is a closed-form
+# Euler-Maclaurin remainder.
+MEAN_SUM_TERMS = 2048
+# Multiplicative corrections of `init_from_mean_sojourn` towards the discretized mean
+# (converges geometrically).
+INIT_MEAN_ITERATIONS = 40
+# The discretized sojourn is at least one step: smaller requested means are raised to this many steps.
+MIN_INIT_MEAN_STEPS = 1.05
 
 ParamDef = tuple[str, Literal["real", "positive"], float]  # (config key, domain, default init)
 
@@ -162,13 +170,52 @@ class ExplicitDurationBase:
             return self._tail_one(theta, adj, d_max, nominal_dt)
         return jax.vmap(lambda a: self._tail_one(theta, a, d_max, nominal_dt))(adj)
 
+    def _excess_mean(self, theta: Params, a: float) -> Array:
+        """`(N,)` `E[(x - a)^+] = int_a^inf P(x > s) ds` of the continuous sojourn law (clock units)."""
+        raise NotImplementedError
+
     def mean_sojourn(self, theta: Params, nominal_dt: float) -> Array:
-        """`(N,)` analytic untruncated mean sojourn in clock units."""
+        """`(N,)` untruncated mean of the discretized sojourn `d = ceil(x / dt)`, times `dt` (clock units).
+
+        The engine's pmf (before the `D_max` truncation; `mean_sojourn_steps_truncated` is the truncated one)
+        is `P(d) = F(d dt) - F((d-1) dt)`, so `E[d] = sum_{k >= 0} P(x > k dt)`, which is about half a step
+        more than `E[x] / dt` (ST-70). The `k = 0` term is 1 exactly (and is not evaluated: `log 0` in the
+        lognormal CDF would give NaN gradients); terms `1 <= k < MEAN_SUM_TERMS` are summed, the rest is the
+        Euler-Maclaurin remainder `int_K^inf S + S(K) / 2` with the family's closed-form excess mean (leading
+        error term `f(K dt) dt / 12` steps, negligible). Families without a continuous law override this.
+        """
+        k = jnp.arange(1, MEAN_SUM_TERMS, dtype=jnp.float64)[:, None]
+        survival = self._tail_one(theta, None, k, nominal_dt)  # type: ignore[arg-type]  # (K, N): P(x > k dt)
+        head = 1.0 + jnp.sum(survival, axis=0)
+        a = MEAN_SUM_TERMS * nominal_dt
+        rest = self._excess_mean(theta, a) / nominal_dt + 0.5 * self._tail_one(
+            theta, None, MEAN_SUM_TERMS, nominal_dt
+        )
+        return (head + rest) * nominal_dt
+
+    def _init_continuous(self, mean: Array) -> Params:
+        """`theta` whose *continuous* mean `E[x]` is `mean` (clock units); the default shape of the family."""
+        raise NotImplementedError
+
+    def _rescale(self, theta: Params, ratio: Array) -> Params:
+        """`theta` with the continuous law stretched by `ratio` (`x -> ratio x`)."""
         raise NotImplementedError
 
     def init_from_mean_sojourn(self, mean_steps: Array, nominal_dt: float) -> Params:
-        """`theta` whose analytic mean sojourn is `mean_steps` steps (per state)."""
-        raise NotImplementedError
+        """`theta` (default shape) whose discretized mean sojourn `mean_sojourn / dt` is `mean_steps` (ST-70).
+
+        Starts from the continuous mean `(mean_steps - 1/2) dt` and corrects the scale multiplicatively until
+        the discretized mean matches. Means below `MIN_INIT_MEAN_STEPS` steps are raised to it (a discretized
+        sojourn lasts at least one step).
+        """
+        target = jnp.maximum(jnp.asarray(mean_steps, dtype=jnp.float64), MIN_INIT_MEAN_STEPS)
+        theta = self._init_continuous(jnp.maximum(target - 0.5, 0.5 * MIN_INIT_MEAN_STEPS) * nominal_dt)
+        for _ in range(INIT_MEAN_ITERATIONS):
+            got = self.mean_sojourn(theta, nominal_dt) / nominal_dt
+            # the discretized mean exceeds the continuous one by ~1/2 step: correct the continuous part
+            ratio = jnp.maximum(target - 0.5, 1e-3) / jnp.maximum(got - 0.5, 1e-3)
+            theta = self._rescale(theta, ratio)
+        return theta
 
     def mean_sojourn_steps_truncated(
         self, theta: Params, d_max: int, dt: float, z_entry: Array | None = None

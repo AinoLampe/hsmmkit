@@ -36,8 +36,23 @@ before `exp`, and a `logsumexp` over an all-$-\infty$ slice gives $-\infty$ with
 `engine/augmented.py` buckets the smoothed posterior by `(regime, phase)` (`phase_marginals`, `(T, N, r_max)`) and by
 memory row (`memory_marginals`, `(T, R)`). For the negative-binomial phase chain, in phase $c$ of $r_i$ the expected
 remaining sojourn is $(r_i - c + 1)/a_i(t)$ steps, and the phase-based lower bound on the elapsed time is
-$(c - 1)/a_i(t)$; both are averaged over the phase marginals conditional on regime $i$ (0 where the regime has no mass).
+$(c - 1)/a_i(t)$; both are averaged over the phase marginals conditional on regime $i$ (0 where a non-absorbing
+regime has no mass).
 Exact elapsed-duration posteriors come from the explicit-duration engine.
+
+**Definition (ST-75).** `expected_remaining_steps` is $E[K \mid z_t = i]$ with $K$ the number of steps from $t$ up to
+and including the last step of the current segment, so the current step counts: at a regime's entry it equals the mean
+sojourn, and a geometric duration with exit probability $a$ gives $1/a$ (the future steps after $t$ are $K - 1$). The
+advance probability is the per-state $a_s(t)$ of $A_t$ (`statespace.transitions.state_advance_prob`), so `pair`
+conditioning and absorbing regimes are handled as the engine handles them; an absorbing regime is never left and its
+value is $+\infty$. On an explicit-engine posterior (elapsed $e$) the same quantity is
+$E[d - e + 1 \mid d \ge e] = \sum_{k \ge e} S(k) / S(e)$ with $S(k) = P(d \ge k)$, from the pmf the engine uses (at the
+segment's start; under `left_censored` the first segment's residual-life pmf). Both condition on the phase (elapsed
+time) only: on filtered probabilities with a constant advance probability the two engines agree; with duration
+covariates or an irregular `dt` the expanded value uses the current step's rate (constant-rate approximation) and the
+explicit one the pmf at the segment's entry; on smoothed probabilities the value is an approximation (future
+observations also inform the end of the segment). In generator mode the expanded value uses $1 - e^{-\lambda \Delta}$
+rather than $1 - [e^{Q\Delta}]_{ss}$.
 
 ## Viterbi and information criteria (E4-T05)
 
@@ -52,7 +67,8 @@ same regime path can tie exactly.
 `engine/criteria.py`: with $p$ = `ParamManager.n_free`, $T$ the number of unmasked steps and
 $\ell$ the log-likelihood, $\mathrm{AIC} = 2p - 2\ell$, $\mathrm{BIC} = p\ln T - 2\ell$ and
 $\mathrm{ICL} = \mathrm{BIC} + 2H(\gamma)$ with
-$H(\gamma) = -\sum_t\sum_s \gamma_t(s)\ln\gamma_t(s)$ over the smoothed expanded posterior.
+$H(\gamma) = -\sum_t\sum_i \gamma_t(i)\ln\gamma_t(i)$ over the smoothed **regime** posterior (phases and
+elapsed times are summed out first: they are not class labels, ST-69).
 
 ## Parallel-scan smoothing and benchmarks (E4-T07)
 

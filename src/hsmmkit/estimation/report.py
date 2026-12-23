@@ -19,8 +19,8 @@ from hsmmkit.engine.viterbi import segments
 from hsmmkit.evaluation.metrics.predictive import (
     ljung_box,
     pit_histogram,
-    pit_values,
     predictive_regime_probs,
+    randomized_pit_values,
 )
 from hsmmkit.model.lattice import has_identifiability_guard
 
@@ -37,7 +37,10 @@ if TYPE_CHECKING:
     from hsmmkit.utils.typing import Array
 
 OCCUPANCY_WARN_THRESHOLD = 0.02
-DISPERSION_WARN_THRESHOLD = 0.01
+# Restart dispersion (ST-73, ADR-0029): the gap between the two best restart objectives in nats. Objectives
+# are negative log-likelihoods / log-posteriors, so differences are on an absolute scale (independent of T
+# and of the data units); 2 nats is a likelihood ratio of e^2 ~ 7.4, the scale of a difference that matters.
+RESTART_GAP_NATS = 2.0
 _PIT_EPS = 1e-6
 
 _SCALE_NAMES = ("emission.scale", "emission.sigma", "emission.s")
@@ -57,20 +60,71 @@ def _regime_occupancy(regime_smoothed: Array) -> dict[str, object]:
     return _entry(occupancy, warning)
 
 
+MIN_DURATION_EXITS = 3
+
+
+def segment_mean_durations(regime_path: np.ndarray, n_states: int) -> tuple[np.ndarray, np.ndarray]:
+    """`(mean (N,), exits (N,))`: mean sojourn per regime from a regime path, censoring-aware (ST-74).
+
+    `mean_i = (steps in regime i) / (segments of regime i that end inside the window)`. The last segment is
+    right-censored: its steps count, but it has no exit. This is the censored-data estimator of the mean
+    sojourn (the MLE for geometric sojourns). It is consistent, and for a stationary alternating renewal
+    process `E[time in i] / E[exits of i]` is exact, so the pooled ratio has no window bias of order
+    `mean / T`, unlike the mean segment length (which counts the two censored segments as sojourns). A single
+    window's value is a ratio estimate with an upward bias of order `1 / exits` (about +5 % with five exits,
+    mean / T = 0.1), and a fresh sojourn at the window start (no `left_censored`) adds a few percent for
+    non-geometric laws. `mean` is `NaN` where a regime has no exit.
+    """
+    time = np.zeros(n_states)
+    exits = np.zeros(n_states, dtype=np.int64)
+    segs = segments(np.asarray(regime_path))
+    for k, (start, end, regime) in enumerate(segs):
+        time[regime] += end - start + 1  # `end` is inclusive (CLAUDE.md §3.7)
+        if k < len(segs) - 1:
+            exits[regime] += 1
+    mean = np.divide(time, exits, out=np.full(n_states, np.nan), where=exits > 0)
+    return mean, exits
+
+
 def _posterior_mean_duration(
     theta: dict[str, Array], spec: ModelSpec, space: StateSpace, data: PreparedDataset, viterbi_path: Array
 ) -> tuple[dict[str, object], dict[str, object]]:
+    """Mean sojourn per regime on the Viterbi path (steps) and its ratio to the fitted mean sojourn.
+
+    The empirical mean is `segment_mean_durations` (time in the regime over completed sojourns). The analytic
+    value is the mean of the sojourn law the decoder uses, in steps: the `D_max`-truncated, renormalized pmf
+    under the explicit engine, the family's `mean_sojourn` otherwise; duration covariates are taken at their
+    baseline (`z = 0`). A regime with fewer than `MIN_DURATION_EXITS` completed sojourns gets `None` and a
+    warning on the mean entry (no NaN leaves the report); an absorbing regime (topology) has no exits by
+    design and gets `None` without one.
+    """
     n = spec.n_states
     regime_path = np.asarray(space.index.regime_of[np.asarray(viterbi_path)])
-    total = np.zeros(n)
-    count = np.zeros(n)
-    for start, end, regime in segments(regime_path):
-        total[regime] += end - start + 1
-        count[regime] += 1
-    empirical = np.divide(total, count, out=np.full(n, np.nan), where=count > 0)
-    analytic = np.asarray(spec.duration.mean_sojourn(theta, data.nominal_dt)) / data.nominal_dt
-    ratio = np.divide(empirical, analytic, out=np.full(n, np.nan), where=analytic > 0)
-    return _entry(empirical), _entry(ratio)
+    empirical, exits = segment_mean_durations(regime_path, n)
+    analytic = _decoder_mean_steps(theta, spec, data.nominal_dt)
+    topology = getattr(spec.transition, "topology", None)
+    absorbing = set() if topology is None else {int(i) for i in topology.absorbing}
+    ok = (exits >= MIN_DURATION_EXITS) & np.isfinite(empirical)
+    mean_values = [float(empirical[i]) if ok[i] else None for i in range(n)]
+    ratio_values = [
+        float(empirical[i] / analytic[i]) if ok[i] and analytic[i] > 0 else None for i in range(n)
+    ]
+    bad = [i for i in range(n) if not ok[i] and i not in absorbing]
+    warning = (
+        f"insufficient completed sojourns (< {MIN_DURATION_EXITS}) on the Viterbi path for regimes {bad}"
+        if bad
+        else None
+    )
+    return _entry(mean_values, warning), _entry(ratio_values)
+
+
+def _decoder_mean_steps(theta: dict[str, Array], spec: ModelSpec, nominal_dt: float) -> np.ndarray:
+    """`(N,)` mean sojourn in steps of the law the decoder uses (explicit engine: truncated at `D_max`)."""
+    if spec.engine == "explicit":
+        pmf = np.exp(np.asarray(spec.duration.log_pmf(theta, spec.d_max, nominal_dt, None), dtype=np.float64))
+        pmf = pmf / pmf.sum(axis=-1, keepdims=True)
+        return np.asarray(pmf @ np.arange(1, pmf.shape[-1] + 1, dtype=np.float64))
+    return np.asarray(spec.duration.mean_sojourn(theta, nominal_dt)) / nominal_dt
 
 
 def _ordering_check(theta: dict[str, Array], spec: ModelSpec) -> tuple[dict[str, object], dict[str, object]]:
@@ -83,21 +137,52 @@ def _ordering_check(theta: dict[str, Array], spec: ModelSpec) -> tuple[dict[str,
     return _entry(sorted_ok), _entry(risk)
 
 
-def _restart_dispersion(restarts: pd.DataFrame) -> dict[str, object]:
+def _restart_dispersion(restarts: pd.DataFrame, gap_nats: float = RESTART_GAP_NATS) -> dict[str, object]:
+    """Absolute gap (nats) between the two best finite restart objectives; warns above `gap_nats`.
+
+    Only converged restarts count when at least two did (a restart stopped by `max_iter` can sit many nats
+    above its optimum, which is not multimodality); otherwise every finite restart counts and the warning
+    says that unconverged restarts are included.
+    """
     objectives = restarts["objective"].to_numpy(dtype=np.float64)
-    finite = np.sort(objectives[np.isfinite(objectives)])
-    if finite.size < 2:
+    finite = np.isfinite(objectives)
+    converged = (
+        restarts["converged"].to_numpy(dtype=bool)
+        if "converged" in restarts.columns
+        else np.ones_like(finite)
+    )
+    use = finite & converged
+    mixed = int(use.sum()) < 2
+    if mixed:
+        use = finite
+    ranked = np.sort(objectives[use])
+    if ranked.size < 2:
         return _entry(0.0)
-    scale = max(abs(float(finite[0])), 1e-12)
-    gap = abs(float(finite[1]) - float(finite[0])) / scale
-    warning = "likely multimodality" if gap > DISPERSION_WARN_THRESHOLD else None
+    gap = float(ranked[1]) - float(ranked[0])
+    warning = None
+    if gap > gap_nats:
+        warning = f"likely multimodality: the two best restarts differ by {gap:.3g} nats (> {gap_nats:g})"
+        if mixed and not bool(np.all(converged[finite])):
+            warning += "; unconverged restarts are included (raise max_iter)"
     return _entry(gap, warning)
 
 
 def diagnose(
-    fit: FitResult, spec: ModelSpec, space: StateSpace, engine: InferenceEngine, data: PreparedDataset
+    fit: FitResult,
+    spec: ModelSpec,
+    space: StateSpace,
+    engine: InferenceEngine,
+    data: PreparedDataset,
+    *,
+    restart_gap_nats: float = RESTART_GAP_NATS,
+    seed: int = 0,
 ) -> dict[str, object]:
-    """The concept's mandatory post-fit diagnostics, each `{"value": ..., "warning": str | None}`."""
+    """The concept's mandatory post-fit diagnostics, each `{"value": ..., "warning": str | None}`.
+
+    `restart_dispersion` is the absolute gap in nats between the two best restart objectives (warning above
+    `restart_gap_nats`, ST-73). The PIT entries (series 0) use the randomized PIT for a discrete support
+    (`seed`, ST-77): the plain `F_t(y_t)` of a count or binary model is not uniform.
+    """
     theta = fit.params
     posterior = engine.forward_backward(theta, spec, space, data)
     viterbi_path = engine.viterbi(theta, spec, space, data)
@@ -110,7 +195,7 @@ def diagnose(
         if not hasattr(spec.emission, "cdf"):
             raise NotImplementedError("no cdf")
         pred_probs = predictive_regime_probs(posterior, theta, spec, space, data)
-        pit = pit_values(pred_probs, spec, theta, data)
+        pit = randomized_pit_values(pred_probs, spec, theta, data, seed)
         hist, ks_stat, ks_p = pit_histogram(np.asarray(pit))
         residuals = jax.scipy.stats.norm.ppf(jnp.clip(pit, _PIT_EPS, 1.0 - _PIT_EPS))
         lb = ljung_box(np.asarray(residuals), lags=(10, 20))
@@ -133,7 +218,7 @@ def diagnose(
         **pit_entries,
         "ordering_check": ordering_ok,
         "label_switching_risk": label_switching_risk,
-        "restart_dispersion": _restart_dispersion(fit.restarts),
+        "restart_dispersion": _restart_dispersion(fit.restarts, restart_gap_nats),
         "timings": _entry(
             {
                 "wall_s_total": float(fit.restarts["wall_s"].sum()),
