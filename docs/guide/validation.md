@@ -91,17 +91,21 @@ scenario still gate. Every scenario's complete outcome, including report-only ca
 
 ## Results at the shipped settings
 
-Seeds passing each category (of 5), `T=20000` except `order2` (`T=50000`), on the Windows development
-machine (not the CI runner; times are indicative):
+Full run of 2026-12-24 at commit `91d398b` (after ST-78 to ST-80), seeds passing each category (of 5), `T=20000` except
+`order2` (`T=50000`), on a cloud VM with 4 vCPUs (Intel Xeon 2.80 GHz) and 16 GB, three test processes running side
+by side (not the CI runner; wall times are indicative):
 
 | Scenario | sigma | mu | sojourn | jump | coefficients | every check at once | wall time |
 |---|---|---|---|---|---|---|---|
-| `gbm_negbin` | 5 | 5 | 5 | 5 | -- | 5 | 14 min |
-| `fixed_drift` | 5 | -- | 5 | 5 | -- | 5 | 15 min |
-| `transition_covariates` | 5 | 4 | 4 | 5 | 4 | 2 | 22 min |
-| `duration_covariates` | 5 | 5 | 5 | 5 | 5 | 5 | 20 min |
-| `order2` | 5 | 4 | 5 | 4 | -- | 3 | 89 min |
-| `explicit_gamma` | 5 | 5 | 3 (report-only) | 5 | -- | 3 | 87 min (loaded machine) |
+| `gbm_negbin` | 5 | 5 | 5 | 5 | -- | 5 | 26 min |
+| `fixed_drift` | 5 | -- | 5 | 5 | -- | 5 | 23 min |
+| `transition_covariates` | 5 | 4 | 4 | 5 | 5 | 3 | 36 min |
+| `duration_covariates` | 5 | 5 | 5 | 5 | 5 | 5 | 24 min |
+| `order2` | 5 | 4 | 5 | 5 | -- | 4 | 230 min |
+| `explicit_gamma` | 5 | 4 | 5 (report-only) | 5 | -- | 4 | 100 min |
+
+`order2` was run one seed at a time (37 to 56 min each) through `run_scenario`, then assembled with the pass rule of
+`run_recovery_suite`; the wall time is the sum over the seeds.
 
 ## Running it
 
